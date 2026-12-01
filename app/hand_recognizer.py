@@ -1,8 +1,9 @@
-"""Camera capture and hand pose recognition module (DES-002, DES-003)."""
+"""Camera capture and hand pose recognition module (DES-002, DES-003, DES-004)."""
 
 from __future__ import annotations
 
 import json
+import math
 import platform
 from pathlib import Path
 
@@ -10,7 +11,7 @@ import cv2
 import mediapipe as mp
 import numpy as np
 
-from app.models import AssetLoadError, CameraError, PoseId
+from app.models import AssetLoadError, CameraError, HoldState, PoseId
 
 
 def _get_os_preferred_backend() -> int | None:
@@ -235,3 +236,79 @@ class HandPoseClassifier:
                 self._hands.close()
             finally:
                 self._hands = None
+
+
+class PoseHoldTracker:
+    """Track continuous hand pose hold duration and confirmation (DES-004)."""
+
+    _TIME_EPS = 1e-9
+
+    def __init__(self, hold_seconds: float = 3.0) -> None:
+        if (
+            isinstance(hold_seconds, bool)
+            or not isinstance(hold_seconds, (int, float))
+            or not math.isfinite(hold_seconds)
+            or hold_seconds <= 0.0
+        ):
+            raise ValueError("hold_seconds must be a finite number > 0.")
+
+        self._hold_seconds = float(hold_seconds)
+        self._current_pose: PoseId | None = None
+        self._start_timestamp: float | None = None
+        self._elapsed_seconds: float = 0.0
+        self._confirmed_pose: PoseId | None = None
+        self._last_timestamp: float | None = None
+
+    def update(self, pose_id: PoseId | None, timestamp: float) -> HoldState:
+        """Update hold state with the latest recognized pose and monotonic timestamp."""
+        if (
+            isinstance(timestamp, bool)
+            or not isinstance(timestamp, (int, float))
+            or not math.isfinite(timestamp)
+        ):
+            raise ValueError("timestamp must be a finite number.")
+
+        ts = float(timestamp)
+        if self._last_timestamp is not None and ts < self._last_timestamp:
+            raise ValueError("timestamp must be monotonically non-decreasing.")
+
+        self._last_timestamp = ts
+
+        if pose_id is None:
+            self._current_pose = None
+            self._start_timestamp = None
+            self._elapsed_seconds = 0.0
+            self._confirmed_pose = None
+            return self.get_state()
+
+        if pose_id != self._current_pose:
+            self._current_pose = pose_id
+            self._start_timestamp = ts
+            self._elapsed_seconds = 0.0
+            self._confirmed_pose = None
+            return self.get_state()
+
+        assert self._start_timestamp is not None
+        self._elapsed_seconds = ts - self._start_timestamp
+        if self._elapsed_seconds + self._TIME_EPS >= self._hold_seconds:
+            self._confirmed_pose = pose_id
+        else:
+            self._confirmed_pose = None
+        return self.get_state()
+
+    def reset(self) -> None:
+        """Reset all tracked pose hold state to initial values."""
+        self._current_pose = None
+        self._start_timestamp = None
+        self._elapsed_seconds = 0.0
+        self._confirmed_pose = None
+        self._last_timestamp = None
+
+    def get_state(self) -> HoldState:
+        """Return the current HoldState snapshot."""
+        return HoldState(
+            current_pose=self._current_pose,
+            elapsed_seconds=self._elapsed_seconds,
+            required_seconds=self._hold_seconds,
+            confirmed_pose=self._confirmed_pose,
+        )
