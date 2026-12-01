@@ -5,14 +5,18 @@ Covers REQ-004, NFR-002, NFR-003, NFR-004.
 
 from __future__ import annotations
 
+import json
+import tempfile
 import unittest
+from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 import cv2
 import numpy as np
 
-from app.hand_recognizer import CameraCapture
-from app.models import CameraError
+from app.hand_recognizer import CameraCapture, HandPoseClassifier
+from app.models import AssetLoadError, CameraError, PoseId
 
 
 def _make_sample_bgr_frame(height: int = 4, width: int = 6) -> np.ndarray:
@@ -165,6 +169,172 @@ class TestCameraCapture(unittest.TestCase):
             # Calling release() again should be safe and not fail.
             cam.release()
             self.assertFalse(cam.is_opened())
+
+
+def _write_dummy_templates(path: Path) -> None:
+    """Create a minimal valid pose_templates.json covering all 10 PoseId values."""
+    unit_vec = [0.0] * 63
+    unit_vec[0] = 1.0
+    payload = {
+        "version": "1.0",
+        "similarity_threshold": 0.85,
+        "top_k": 3,
+        "templates": {pose.value: [unit_vec] for pose in PoseId},
+    }
+    path.write_text(json.dumps(payload), encoding="utf-8")
+
+
+def _make_sample_landmarks() -> np.ndarray:
+    """Create deterministic (21, 3) float32 hand landmarks with non-zero wrist-to-MCP9."""
+    coords = np.zeros((21, 3), dtype=np.float32)
+    coords[0] = [0.4, 0.7, 0.05]
+    for i in range(1, 21):
+        coords[i] = [0.4 + 0.02 * i, 0.7 - 0.03 * i, -0.01 * i]
+    return coords
+
+
+class TestHandPoseClassifierNormalizationAndExtraction(unittest.TestCase):
+    """Unit tests for HandPoseClassifier extraction & normalization (DES-003)."""
+
+    def setUp(self) -> None:
+        self._tmp_dir = tempfile.TemporaryDirectory()
+        self.template_path = Path(self._tmp_dir.name) / "pose_templates.json"
+        _write_dummy_templates(self.template_path)
+
+    def tearDown(self) -> None:
+        self._tmp_dir.cleanup()
+
+    def _create_classifier(self) -> tuple[HandPoseClassifier, MagicMock]:
+        mock_hands = MagicMock()
+        with patch("app.hand_recognizer.mp.solutions.hands.Hands", return_value=mock_hands):
+            classifier = HandPoseClassifier(self.template_path)
+        return classifier, mock_hands
+
+    def test_REQ_004_REQ_005_REQ_006_NFR_002_normalize_translation_scale_and_l2_unit(
+        self,
+    ) -> None:
+        """REQ-004, REQ-005, REQ-006, NFR-002: Translation/scale invariant 63D L2 unit vector."""
+        classifier, _ = self._create_classifier()
+        try:
+            base = _make_sample_landmarks()
+            translated = base + np.array([10.0, -5.0, 2.5], dtype=np.float32)
+            scaled = base[0] + (base - base[0]) * 3.5
+
+            vec_base = classifier.normalize_landmarks(base, flip_x=False)
+            vec_translated = classifier.normalize_landmarks(translated, flip_x=False)
+            vec_scaled = classifier.normalize_landmarks(scaled, flip_x=False)
+
+            self.assertEqual(vec_base.shape, (63,))
+            self.assertEqual(vec_base.dtype, np.float32)
+            self.assertAlmostEqual(float(np.linalg.norm(vec_base)), 1.0, places=5)
+            # Point 0 (wrist) must be translated to the origin (0, 0, 0).
+            np.testing.assert_allclose(vec_base[:3], [0.0, 0.0, 0.0], atol=1e-6)
+            np.testing.assert_allclose(vec_base, vec_translated, atol=1e-5)
+            np.testing.assert_allclose(vec_base, vec_scaled, atol=1e-5)
+        finally:
+            classifier.close()
+
+    def test_REQ_005_REQ_006_normalize_zero_distance_prevents_zero_division(self) -> None:
+        """REQ-005, REQ-006: Zero distance between point 0 and point 9 uses eps=1e-6 safely."""
+        classifier, _ = self._create_classifier()
+        try:
+            degenerate = np.zeros((21, 3), dtype=np.float32)
+            degenerate[:] = np.array([0.5, 0.5, 0.0], dtype=np.float32)
+            # Point 0 and point 9 coincide, while point 1 differs slightly.
+            degenerate[1] = np.array([0.5, 0.6, 0.0], dtype=np.float32)
+
+            vec = classifier.normalize_landmarks(degenerate, flip_x=False)
+            self.assertEqual(vec.shape, (63,))
+            self.assertEqual(vec.dtype, np.float32)
+            self.assertTrue(np.all(np.isfinite(vec)))
+            self.assertAlmostEqual(float(np.linalg.norm(vec)), 1.0, places=5)
+
+            all_same = np.ones((21, 3), dtype=np.float32) * 0.25
+            vec_zero = classifier.normalize_landmarks(all_same, flip_x=False)
+            self.assertEqual(vec_zero.shape, (63,))
+            self.assertEqual(vec_zero.dtype, np.float32)
+            self.assertTrue(np.all(np.isfinite(vec_zero)))
+        finally:
+            classifier.close()
+
+    def test_REQ_005_REQ_006_normalize_flip_x_mirrors_x_coordinates(self) -> None:
+        """REQ-005, REQ-006: flip_x=True negates x-coordinates while preserving y and z."""
+        classifier, _ = self._create_classifier()
+        try:
+            landmarks = _make_sample_landmarks()
+            vec_normal = classifier.normalize_landmarks(landmarks, flip_x=False).reshape(21, 3)
+            vec_flipped = classifier.normalize_landmarks(landmarks, flip_x=True).reshape(21, 3)
+
+            np.testing.assert_allclose(vec_flipped[:, 0], -vec_normal[:, 0], atol=1e-6)
+            np.testing.assert_allclose(vec_flipped[:, 1:], vec_normal[:, 1:], atol=1e-6)
+        finally:
+            classifier.close()
+
+    def test_REQ_004_NFR_002_normalize_invalid_input_raises_value_error(self) -> None:
+        """REQ-004, NFR-002: Invalid landmark shape, dtype, or NaN/Inf raises ValueError."""
+        classifier, _ = self._create_classifier()
+        try:
+            invalid_inputs = [
+                None,
+                np.zeros((20, 3), dtype=np.float32),
+                np.zeros((21, 2), dtype=np.float32),
+                np.zeros((63,), dtype=np.float32),
+                np.array([["a", "b", "c"]] * 21),
+                np.zeros((21, 3), dtype=bool),
+                np.full((21, 3), np.nan, dtype=np.float32),
+            ]
+            for bad in invalid_inputs:
+                with self.assertRaises(ValueError):
+                    classifier.normalize_landmarks(bad)  # type: ignore[arg-type]
+        finally:
+            classifier.close()
+
+    def test_REQ_004_NFR_004_extract_landmarks_detected_and_undetected(self) -> None:
+        """REQ-004, NFR-004: extract_landmarks returns (21, 3) float32 on hit and None on miss."""
+        classifier, mock_hands = self._create_classifier()
+        try:
+            sample = _make_sample_landmarks()
+            mp_landmarks = [SimpleNamespace(x=float(x), y=float(y), z=float(z)) for x, y, z in sample]
+            mock_hands.process.return_value = SimpleNamespace(
+                multi_hand_landmarks=[SimpleNamespace(landmark=mp_landmarks)]
+            )
+
+            frame_bgr = _make_sample_bgr_frame(48, 64)
+            extracted = classifier.extract_landmarks(frame_bgr)
+            self.assertIsNotNone(extracted)
+            assert extracted is not None
+            self.assertEqual(extracted.shape, (21, 3))
+            self.assertEqual(extracted.dtype, np.float32)
+            np.testing.assert_allclose(extracted, sample, atol=1e-6)
+
+            mock_hands.process.return_value = SimpleNamespace(multi_hand_landmarks=None)
+            self.assertIsNone(classifier.extract_landmarks(frame_bgr))
+        finally:
+            classifier.close()
+
+    def test_REQ_004_NFR_002_extract_landmarks_invalid_image_raises_value_error(self) -> None:
+        """REQ-004, NFR-002: extract_landmarks raises ValueError for None or invalid shape/dtype."""
+        classifier, _ = self._create_classifier()
+        try:
+            invalid_images = [
+                None,
+                np.zeros((48, 64), dtype=np.uint8),
+                np.zeros((48, 64, 4), dtype=np.uint8),
+                np.zeros((0, 64, 3), dtype=np.uint8),
+                np.zeros((48, 64, 3), dtype=np.float32),
+            ]
+            for bad in invalid_images:
+                with self.assertRaises(ValueError):
+                    classifier.extract_landmarks(bad)  # type: ignore[arg-type]
+        finally:
+            classifier.close()
+
+    def test_REQ_004_init_raises_asset_load_error_when_template_missing(self) -> None:
+        """REQ-004: HandPoseClassifier raises AssetLoadError if template_path is missing."""
+        missing = Path(self._tmp_dir.name) / "missing.json"
+        with patch("app.hand_recognizer.mp.solutions.hands.Hands", return_value=MagicMock()):
+            with self.assertRaises(AssetLoadError):
+                HandPoseClassifier(missing)
 
 
 if __name__ == "__main__":
