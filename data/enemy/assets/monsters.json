@@ -276,7 +276,7 @@
         "name": "呪いの歌",
         "rate": 0.18,
         "powerRate": 0.0,
-        "description": "ATKの0％の威力の攻撃。命中時「ATKダウン」「DEFダウン」「SPDダウン」「毒」のいずれかを付与"
+        "description": "ATKの0％の威力の攻撃。命中時「ATKダウン」「DEFダウン」「SPDダウン」「毒」のいずれかを付与(持続ターン数:3ターン)"
       },
       {
         "name": "祝福の歌",
@@ -388,25 +388,25 @@
     "name": "戦慄の天使",
     "hp": 80,
     "maxHp": 80,
-    "atk": 40,
+    "atk": 35,
     "def": 25,
     "spd": 25,
     "skills": [
       {
         "name": "こうげき",
-        "rate": 0.3,
+        "rate": 0.35,
         "powerRate": 1.0,
         "description": "ATKの100％の威力の通常攻撃"
       },
       {
         "name": "祝福の旋律",
-        "rate": 0.1,
+        "rate": 0.2,
         "powerRate": 0.4,
         "description": "ATKの40%の威力の攻撃。命中すると自分が全回復する"
       },
       {
         "name": "天使の裁き",
-        "rate": 0.3,
+        "rate": 0.45,
         "powerRate": 1.2,
         "description": "ATKの120%の威力の攻撃"
       }
@@ -481,7 +481,7 @@
         "name": "真暗の創始",
         "rate": 0.15,
         "powerRate": 0.5,
-        "description": "ATKの50%の威力の攻撃。命中時「ATKダウン」「DEFダウン」「SPDダウン」「毒」を複数付与"
+        "description": "ATKの50%の威力の攻撃。命中時「ATKダウン」「DEFダウン」「SPDダウン」「毒」を複数付与(持続ターン数:3ターン)"
       },
       {
         "name": "焉怒牢龍の宴",
