@@ -1,0 +1,502 @@
+[
+  {
+    "id": "slime_01",
+    "name": "スライム",
+    "hp": 10,
+    "maxHp": 10,
+    "atk": 3,
+    "def": 0,
+    "spd": 1,
+    "skills": [
+      {
+        "name": "こうげき",
+        "rate": 1.0,
+        "powerRate": 1.0,
+        "description": "ATKの100％の威力の通常攻撃"
+      }
+    ],
+    "image": "image/slime.png"
+  },
+  {
+    "id": "ghost_02",
+    "name": "ゴースト",
+    "hp": 15,
+    "maxHp": 15,
+    "atk": 5,
+    "def": 3,
+    "spd": 8,
+    "skills": [
+      {
+        "name": "こうげき",
+        "rate": 1.0,
+        "powerRate": 1.0,
+        "description": "ATKの100％の威力の通常攻撃"
+      }
+    ],
+    "image": "image/ghost.png"
+  },
+  {
+    "id": "mummy_03",
+    "name": "ミイラ",
+    "hp": 27,
+    "maxHp": 27,
+    "atk": 10,
+    "def": 2,
+    "spd": 2,
+    "skills": [
+      {
+        "name": "こうげき",
+        "rate": 0.7,
+        "powerRate": 1.0,
+        "description": "ATKの100％の威力の通常攻撃"
+      },
+      {
+        "name": "ベタベタ包帯",
+        "rate": 0.3,
+        "powerRate": 0.4,
+        "description": "ATKの40％の威力の攻撃。主人公に3ターンの間、状態変化「SPDダウン」を付与"
+      }
+    ],
+    "image": "image/mummy.png"
+  },
+  {
+    "id": "zombie_04",
+    "name": "ゾンビ",
+    "hp": 40,
+    "maxHp": 40,
+    "atk": 7,
+    "def": 5,
+    "spd": 3,
+    "skills": [
+      {
+        "name": "こうげき",
+        "rate": 0.4,
+        "powerRate": 1.0,
+        "description": "ATKの100％の威力の通常攻撃"
+      },
+      {
+        "name": "ゾンビウイルス",
+        "rate": 0.6,
+        "powerRate": 0.8,
+        "description": "ATKの80％の威力の攻撃。攻撃命中時、主人公に3ターンの間状態異常「毒」を付与。外れた場合50％で自身が「毒」状態"
+      }
+    ],
+    "image": "image/zombie.png"
+  },
+  {
+    "id": "ghost_knight_05",
+    "name": "亡霊の騎士",
+    "hp": 50,
+    "maxHp": 50,
+    "atk": 12,
+    "def": 10,
+    "spd": 2,
+    "skills": [
+      {
+        "name": "こうげき",
+        "rate": 0.85,
+        "powerRate": 1.0,
+        "description": "ATKの100％の威力の通常攻撃"
+      },
+      {
+        "name": "守りがため",
+        "rate": 0.15,
+        "powerRate": 0.0,
+        "description": "2ターンの間、自分に状態変化「防御力UP」を付与（必中）"
+      }
+    ],
+    "image": "image/ghost_knight.png"
+  },
+  {
+    "id": "madman_06",
+    "name": "狂人",
+    "hp": 35,
+    "maxHp": 35,
+    "atk": 18,
+    "def": 8,
+    "spd": 4,
+    "skills": [
+      {
+        "name": "こうげき",
+        "rate": 0.5,
+        "powerRate": 1.0,
+        "description": "ATKの100％の威力の通常攻撃"
+      },
+      {
+        "name": "発狂",
+        "rate": 0.3,
+        "powerRate": 1.3,
+        "description": "ATKの130％の威力の攻撃"
+      },
+      {
+        "name": "サイコの衝動",
+        "rate": 0.2,
+        "powerRate": 2.0,
+        "description": "ATKの200％の威力の攻撃。命中の有無にかかわらず、自分を含めたランダムな敵1体にもATKの150％の威力のダメージを与える"
+      }
+    ],
+    "image": "image/madman.png"
+  },
+  {
+    "id": "golem_07",
+    "name": "ゴーレム",
+    "hp": 35,
+    "maxHp": 35,
+    "atk": 12,
+    "def": 15,
+    "spd": 0,
+    "skills": [
+      {
+        "name": "こうげき",
+        "rate": 0.5,
+        "powerRate": 1.0,
+        "description": "ATKの100％の威力の通常攻撃"
+      },
+      {
+        "name": "守りがため",
+        "rate": 0.35,
+        "powerRate": 0.0,
+        "description": "3ターンの間、自分に状態変化「防御力UP」を付与（必中）"
+      },
+      {
+        "name": "力だめ",
+        "rate": 0.15,
+        "powerRate": 0.0,
+        "description": "次のターンの攻撃威力が2.3倍になる（必中）"
+      }
+    ],
+    "image": "image/golem.png"
+  },
+  {
+    "id": "yukionna_08",
+    "name": "雪女",
+    "hp": 24,
+    "maxHp": 24,
+    "atk": 15,
+    "def": 5,
+    "spd": 25,
+    "skills": [
+      {
+        "name": "こうげき",
+        "rate": 0.35,
+        "powerRate": 1.0,
+        "description": "ATKの100％の威力の通常攻撃"
+      },
+      {
+        "name": "大吹雪",
+        "rate": 0.55,
+        "powerRate": 1.3,
+        "description": "ATKの130％の威力の攻撃。命中時50％で「ATKダウン」、50％で「DEFダウン」付与（重複可）"
+      },
+      {
+        "name": "絶対零度",
+        "rate": 0.1,
+        "powerRate": 9.99,
+        "description": "ATKの999％の威力の攻撃"
+      }
+    ],
+    "image": "image/yukionna.png"
+  },
+  {
+    "id": "goblin_09",
+    "name": "ゴブリン",
+    "hp": 60,
+    "maxHp": 60,
+    "atk": 20,
+    "def": 10,
+    "spd": 25,
+    "skills": [
+      {
+        "name": "こうげき",
+        "rate": 1.0,
+        "powerRate": 1.0,
+        "description": "ATKの100％の威力の通常攻撃"
+      }
+    ],
+    "image": "image/goblin.png"
+  },
+  {
+    "id": "skeleton_10",
+    "name": "スケルトン",
+    "hp": 45,
+    "maxHp": 45,
+    "atk": 15,
+    "def": 18,
+    "spd": 20,
+    "skills": [
+      {
+        "name": "こうげき",
+        "rate": 0.6,
+        "powerRate": 1.0,
+        "description": "ATKの100％の威力の通常攻撃"
+      },
+      {
+        "name": "一閃",
+        "rate": 0.4,
+        "powerRate": 1.0,
+        "description": "ATKの80～120％（ランダム）の威力の攻撃"
+      }
+    ],
+    "image": "image/skeleton.png"
+  },
+  {
+    "id": "siren_11",
+    "name": "セイレーン",
+    "hp": 50,
+    "maxHp": 50,
+    "atk": 5,
+    "def": 15,
+    "spd": 18,
+    "skills": [
+      {
+        "name": "こうげき",
+        "rate": 0.1,
+        "powerRate": 1.0,
+        "description": "ATKの100％の威力の通常攻撃"
+      },
+      {
+        "name": "力の歌",
+        "rate": 0.18,
+        "powerRate": 0.0,
+        "description": "2ターンの間、敵全体に状態変化「ATKアップ」を付与"
+      },
+      {
+        "name": "守りの歌",
+        "rate": 0.18,
+        "powerRate": 0.0,
+        "description": "2ターンの間、敵全体に状態変化「DEFアップ」を付与"
+      },
+      {
+        "name": "風の歌",
+        "rate": 0.18,
+        "powerRate": 0.0,
+        "description": "2ターンの間、敵全体に状態変化「SPDアップ」を付与"
+      },
+      {
+        "name": "呪いの歌",
+        "rate": 0.18,
+        "powerRate": 0.0,
+        "description": "ATKの0％の威力の攻撃。命中時「ATKダウン」「DEFダウン」「SPDダウン」「毒」のいずれかを付与"
+      },
+      {
+        "name": "祝福の歌",
+        "rate": 0.18,
+        "powerRate": 0.0,
+        "description": "敵全体を20回復"
+      }
+    ],
+    "image": "image/siren.png"
+  },
+  {
+    "id": "reaper_12",
+    "name": "死神",
+    "hp": 60,
+    "maxHp": 60,
+    "atk": 25,
+    "def": 15,
+    "spd": 15,
+    "skills": [
+      {
+        "name": "こうげき",
+        "rate": 0.4,
+        "powerRate": 1.0,
+        "description": "ATKの100％の威力の通常攻撃"
+      },
+      {
+        "name": "呪い",
+        "rate": 0.25,
+        "powerRate": 0.0,
+        "description": "ATKの0%の威力の攻撃。命中時「ATKダウン」「DEFダウン」「SPDダウン」「毒」のうち2つを付与（3ターン）"
+      },
+      {
+        "name": "絶命の大鎌",
+        "rate": 0.35,
+        "powerRate": 9.99,
+        "description": "ATKの999%の威力の攻撃"
+      }
+    ],
+    "image": "image/reaper.png"
+  },
+  {
+    "id": "dracula_13",
+    "name": "ドラキュラ伯爵",
+    "hp": 70,
+    "maxHp": 70,
+    "atk": 20,
+    "def": 10,
+    "spd": 25,
+    "skills": [
+      {
+        "name": "こうげき",
+        "rate": 0.2,
+        "powerRate": 1.0,
+        "description": "ATKの100％の威力の通常攻撃"
+      },
+      {
+        "name": "吸血",
+        "rate": 0.35,
+        "powerRate": 0.9,
+        "description": "ATKの90%の威力の攻撃。命中時、与えたダメージの半分(切り上げ)回復"
+      },
+      {
+        "name": "魔法",
+        "rate": 0.25,
+        "powerRate": 1.2,
+        "description": "ATKの120%の威力の攻撃"
+      },
+      {
+        "name": "呪い",
+        "rate": 0.2,
+        "powerRate": 0.0,
+        "description": "ATKの0%の威力の攻撃。命中時「ATKダウン」「DEFダウン」「SPDダウン」「毒」のうち2つを付与（3ターン）"
+      }
+    ],
+    "image": "image/dracula.png"
+  },
+  {
+    "id": "medusa_14",
+    "name": "メデューサ",
+    "hp": 55,
+    "maxHp": 55,
+    "atk": 33,
+    "def": 20,
+    "spd": 15,
+    "skills": [
+      {
+        "name": "こうげき",
+        "rate": 0.4,
+        "powerRate": 1.0,
+        "description": "ATKの100％の威力の通常攻撃"
+      },
+      {
+        "name": "咬みつき",
+        "rate": 0.3,
+        "powerRate": 1.2,
+        "description": "ATKの120%の威力の攻撃"
+      },
+      {
+        "name": "蛇の目",
+        "rate": 0.3,
+        "powerRate": 9.99,
+        "description": "ATKの999%の威力の攻撃。命中しなかった場合は自分に当たる"
+      }
+    ],
+    "image": "image/medusa.png"
+  },
+  {
+    "id": "dread_angel_15",
+    "name": "戦慄の天使",
+    "hp": 80,
+    "maxHp": 80,
+    "atk": 40,
+    "def": 25,
+    "spd": 25,
+    "skills": [
+      {
+        "name": "こうげき",
+        "rate": 0.3,
+        "powerRate": 1.0,
+        "description": "ATKの100％の威力の通常攻撃"
+      },
+      {
+        "name": "祝福の旋律",
+        "rate": 0.1,
+        "powerRate": 0.4,
+        "description": "ATKの40%の威力の攻撃。命中すると自分が全回復する"
+      },
+      {
+        "name": "天使の裁き",
+        "rate": 0.3,
+        "powerRate": 1.2,
+        "description": "ATKの120%の威力の攻撃"
+      }
+    ],
+    "image": "image/dread_angel.png"
+  },
+  {
+    "id": "salvation_demon_16",
+    "name": "救済の悪魔",
+    "hp": 90,
+    "maxHp": 90,
+    "atk": 30,
+    "def": 30,
+    "spd": 15,
+    "skills": [
+      {
+        "name": "こうげき",
+        "rate": 0.3,
+        "powerRate": 1.0,
+        "description": "ATKの100％の威力の通常攻撃"
+      },
+      {
+        "name": "呪詛の囁き",
+        "rate": 0.4,
+        "powerRate": 0.6,
+        "description": "ATKの60%の威力の攻撃。命中すると自分に「DEFアップ」(5ターン)、主人公に「毒」(3ターン)付与"
+      },
+      {
+        "name": "悪魔の所業",
+        "rate": 0.3,
+        "powerRate": 1.2,
+        "description": "ATKの120%の威力の攻撃"
+      }
+    ],
+    "image": "image/salvation_demon.png"
+  },
+  {
+    "id": "demon_king_17",
+    "name": "大魔王",
+    "hp": 100,
+    "maxHp": 100,
+    "atk": 40,
+    "def": 45,
+    "spd": 25,
+    "special": "HPが0になるダメージを受けたときに、HP1で一度だけ耐える（HP1のときには発動しない）",
+    "skills": [
+      {
+        "name": "こうげき",
+        "rate": 0.3,
+        "powerRate": 1.0,
+        "description": "ATKの100％の威力の通常攻撃"
+      },
+      {
+        "name": "魔族召喚",
+        "rate": 0.1,
+        "powerRate": 0.0,
+        "description": "敵3体未満時、魔王HPに応じたモンスターを1体召喚"
+      },
+      {
+        "name": "大魔法陣",
+        "rate": 0.2,
+        "powerRate": 1.2,
+        "description": "ATKの120%の威力の攻撃"
+      },
+      {
+        "name": "無の境地",
+        "rate": 0.15,
+        "powerRate": 0.0,
+        "description": "主人公の「ATKアップ」「DEFアップ」「SPDアップ」を解除"
+      },
+      {
+        "name": "真暗の創始",
+        "rate": 0.15,
+        "powerRate": 0.5,
+        "description": "ATKの50%の威力の攻撃。命中時「ATKダウン」「DEFダウン」「SPDダウン」「毒」を複数付与"
+      },
+      {
+        "name": "焉怒牢龍の宴",
+        "rate": 0.1,
+        "powerRate": 9.99,
+        "description": "ATKの999%の威力の攻撃"
+      },
+      {
+        "name": "終末世界、独り。",
+        "rate": 1.0,
+        "powerRate": 9.99,
+        "condition": "HP1のときのみ100%",
+        "description": "ATKの999%の威力の攻撃を1ターンに3回連続。余波で大魔王を除く敵全体にATK999%のダメージ"
+      }
+    ],
+    "image": "image/demon_king.png"
+  }
+]
