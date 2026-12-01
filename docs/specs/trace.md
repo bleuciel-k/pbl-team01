@@ -1,4 +1,4 @@
-# トレーサビリティ表: 〈アプリ名〉
+# トレーサビリティ表: Victory Sign
 
 - 作成日:
 - 対応: requirements.md v〈x.x〉 / design.md v〈x.x〉 / tasks.md v〈x.x〉
