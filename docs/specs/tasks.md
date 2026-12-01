@@ -1,6 +1,6 @@
 # タスクリスト: 〈アプリ名〉
 
-- バージョン: v0.2
+- バージョン: v0.3
 - 対応: requirements.md v1.0 / design.md v0.2
 
 ## 記入ルール
@@ -14,7 +14,7 @@
 
 ### 共通基盤（`app/models.py`）
 - [ ] T-001 共通データ型・列挙型・例外定義のテスト作成と実装
-  - 担当者: 共通基盤（〈メンバ名〉）
+  - 担当者: 共通基盤（井居）
   - ブランチ: `T-001-models`
   - 対応: REQ-001, REQ-002, REQ-004, REQ-005, REQ-006, REQ-008, REQ-009, NFR-001, NFR-002 / DES-001
   - 完了条件: `tests/test_models.py` に列挙型（`PoseId`, `Difficulty`, `SkillId`, `StatusType`, `GamePhase`, `ScreenState`）、`SKILL_POSE_MAP` / `ALL_DODGE_POSES`、データクラス生成、`BattleSnapshot.to_dict()` の JSON シリアライズ、独自例外 4 種のテストを先に書いて失敗を確認し、`app/__init__.py` および `app/models.py` を実装して `python -m unittest tests/test_models.py -v` が全件合格すること。
@@ -23,7 +23,7 @@
 
 ### 認識モジュール担当（`app/hand_recognizer.py`）
 - [ ] T-002 `CameraCapture` のテスト作成と実装
-  - 担当者: 認識担当（〈メンバ名〉）
+  - 担当者: 認識担当（井居）
   - ブランチ: `T-002-camera-capture`
   - 対応: REQ-004, NFR-002, NFR-003, NFR-004 / DES-002
   - 完了条件: `cv2.VideoCapture` モックを用い、正常取得（BGR `np.uint8`, shape `(H, W, 3)`）・`mirror` 左右反転・OS バックエンドフォールバック・未接続/切断時 `CameraError`・`release()` 後の `is_opened() == False` を検証するテストを `tests/test_hand_recognizer.py` に先に書いて失敗を確認し、`CameraCapture` を実装してテストが全件合格すること。
@@ -31,7 +31,7 @@
   - ファイル: `app/hand_recognizer.py`, `tests/test_hand_recognizer.py`
 
 - [ ] T-003 `HandPoseClassifier` 骨格抽出・正規化ロジックのテスト作成と実装
-  - 担当者: 認識担当（〈メンバ名〉）
+  - 担当者: 認識担当（井居）
   - ブランチ: `T-003-pose-normalize`
   - 対応: REQ-004, REQ-005, REQ-006, NFR-002, NFR-004 / DES-003
   - 完了条件: 21 点 3D 座標の平行移動・スケール正規化（`eps=1e-6` ゼロ除算防止）・`flip_x` 反転・63 次元 L2 単位ベクトル化・不正入力 `ValueError` を検証するテストを `tests/test_hand_recognizer.py` に先に書いて失敗を確認し、`extract_landmarks()` と `normalize_landmarks()` を実装してテストが全件合格すること。
@@ -39,7 +39,7 @@
   - ファイル: `app/hand_recognizer.py`, `tests/test_hand_recognizer.py`
 
 - [ ] T-004 テスト画像セット（`data/test_images/`）と見本ベクトル（`data/pose_templates.json`）の作成
-  - 担当者: 認識担当（〈メンバ名〉）
+  - 担当者: 認識担当（井居）
   - ブランチ: `T-004-pose-templates`
   - 対応: REQ-001, REQ-005, REQ-006, NFR-005 / DES-003
   - 完了条件: `data/test_images/<pose_id>/` に 10 種ポーズ各 10 枚（計 100 枚）と手なし陰性サンプル（`none/`）を配置し、`data/pose_templates.json`（`version`, `similarity_threshold`, 10 種すべての `templates`）を作成して、ファイル存在・スキーマ検証テストが合格すること。
@@ -47,7 +47,7 @@
   - ファイル: `data/pose_templates.json`, `data/test_images/`, `tests/test_hand_recognizer.py`
 
 - [ ] T-005 `HandPoseClassifier.classify_frame()` のテスト作成・実装と認識精度 90% 以上検証
-  - 担当者: 認識担当（〈メンバ名〉）
+  - 担当者: 認識担当（井居）
   - ブランチ: `T-005-pose-classify`
   - 対応: REQ-001, REQ-005, REQ-006, NFR-005 / DES-003
   - 完了条件: 見本ファイル欠損/破損時 `AssetLoadError`、手未検出/しきい値未満時 `pose_id=None`、`data/test_images/` 全 10 ポーズそれぞれ 10 枚中 9 枚以上（90% 以上）正解することを検証するテストを先に書いて失敗を確認し、`classify_frame()` と `close()` を実装してテストが全件合格すること。
@@ -55,7 +55,7 @@
   - ファイル: `app/hand_recognizer.py`, `tests/test_hand_recognizer.py`
 
 - [ ] T-006 `PoseHoldTracker`（3 秒連続保持・リセット判定）のテスト作成と実装
-  - 担当者: 認識担当（〈メンバ名〉）
+  - 担当者: 認識担当（井居）
   - ブランチ: `T-006-pose-hold-tracker`
   - 対応: REQ-005, REQ-006 / DES-004
   - 完了条件: 擬似タイムスタンプ注入により「3.0 秒連続で `confirmed_pose` 確定」「2.9 秒で別ポーズまたは `None` になると即リセット」「`hold_seconds <= 0` で `ValueError`」「`reset()` で初期化」を検証するテストを先に書いて失敗を確認し、`PoseHoldTracker` を実装してテストが全件合格すること。
@@ -64,7 +64,7 @@
 
 ### 戦闘ロジック担当（`app/battle_engine.py`）
 - [ ] T-007 `patterns.json` 作成と `BattleDataLoader` のテスト作成・実装
-  - 担当者: 戦闘担当（〈メンバ名〉）
+  - 担当者: 戦闘担当（金子）
   - ブランチ: `T-007-battle-data-loader`
   - 対応: REQ-001, REQ-002, NFR-003 / DES-005
   - 完了条件: `docs/specs/game/pattern.md` に準拠した `data/enemy/assets/patterns.json` を作成し、正常読込および必須アセット（敵画像 17 種・ハンドサイン 10 種・SE `.wav`・`monsters.json`・`patterns.json`・`pose_templates.json`）欠損・未定義 `monster_id` 時の `AssetLoadError`（欠損パス含む）を検証するテストを `tests/test_battle_engine.py` に先に書いて失敗を確認し、`BattleDataLoader` を実装してテストが全件合格すること。
@@ -72,7 +72,7 @@
   - ファイル: `data/enemy/assets/patterns.json`, `app/battle_engine.py`, `tests/test_battle_engine.py`
 
 - [ ] T-008 `BattleEngine` 戦闘初期化・難易度適用・ターゲット制御のテスト作成と実装
-  - 担当者: 戦闘担当（〈メンバ名〉）
+  - 担当者: 戦闘担当（金子）
   - ブランチ: `T-008-battle-init-target`
   - 対応: REQ-002, REQ-004, REQ-005, REQ-008 / DES-006
   - 完了条件: シード固定 `random.Random` による難易度別（デフォルト `NORMAL`）Wave 1 初期化（`HP=30, MP=10`）・未定義難易度での `ValueError`・生存敵のみの左右/番号ターゲット切替（HP 0 の敵除外）を検証するテストを `tests/test_battle_engine.py` に先に書いて失敗を確認し、`start_battle()`, `select_target_relative()`, `select_target_index()`, `get_snapshot()` を実装してテストが全件合格すること。
@@ -80,7 +80,7 @@
   - ファイル: `app/battle_engine.py`, `tests/test_battle_engine.py`
 
 - [ ] T-009 `BattleEngine` 主人公ターン行動実行・状態計算（7 種スキル）のテスト作成と実装
-  - 担当者: 戦闘担当（〈メンバ名〉）
+  - 担当者: 戦闘担当（金子）
   - ブランチ: `T-009-player-skills`
   - 対応: REQ-005, REQ-008, REQ-009 / DES-007
   - 完了条件: 7 種スキルのダメージ式（`min(99, floor(a^2 / (a + DEF)))`）・命中・クリティカル（マジックショット 10%）・MP 消費/不足（ターン非消費）・毒解除・ガードフォーム・力だめ（1.8 倍）・回避専用ポーズ拒否・行動後毒ダメージ・ウェーブ遷移/勝利/敗北・フェーズ外拒否を検証するテストを先に書いて失敗を確認し、`execute_player_pose()`, `calculate_damage()`, `calculate_hit_rate()` を実装してテストが全件合格すること。
@@ -88,7 +88,7 @@
   - ファイル: `app/battle_engine.py`, `tests/test_battle_engine.py`
 
 - [ ] T-010 `BattleEngine` 敵ターン進行・回避判定・特殊技・ラウンド終了のテスト作成と実装
-  - 担当者: 戦闘担当（〈メンバ名〉）
+  - 担当者: 戦闘担当（金子）
   - ブランチ: `T-010-enemy-turn-dodge`
   - 対応: REQ-006, REQ-008, REQ-009 / DES-008
   - 完了条件: 生存敵順行動（HP 0 スキップ）・非攻撃技の即時適用・攻撃技の `DodgePrompt`（5.0 秒）生成・回避成功/失敗処理・17 種敵の固有効果（毒・デバフ・吸血・召喚・反射・大魔王 HP 1 耐え＆3 連撃等）・ラウンド終了時状態ターン減少と MP+10 回復を検証するテストを先に書いて失敗を確認し、`prepare_next_enemy_action()` と `resolve_enemy_dodge()` を実装してテストが全件合格すること。
@@ -97,7 +97,7 @@
 
 ### Web/UI 担当（`app/web_app.py`, `app/static/`, `data/se/`）
 - [ ] T-011 効果音アセット（`data/se/*.wav`）の配置と検証テスト作成
-  - 担当者: Web/UI担当（〈メンバ名〉）
+  - 担当者: Web/UI担当（金子）
   - ブランチ: `T-011-se-assets`
   - 対応: REQ-001, REQ-005, REQ-006, REQ-008, REQ-009 / DES-005, DES-010
   - 完了条件: `attack.wav`, `skill.wav`, `heal.wav`, `buff.wav`, `dodge_success.wav`, `damage.wav`, `victory.wav`, `defeat.wav`, `select.wav` を `data/se/` に配置し、各ファイルが存在し有効な WAV 形式であることを検証する `tests/test_se_assets.py` が全件合格すること。
@@ -105,7 +105,7 @@
   - ファイル: `data/se/*.wav`, `tests/test_se_assets.py`
 
 - [ ] T-012 `GameSessionController` 起動検証・画面遷移・コマンド制御のテスト作成と実装
-  - 担当者: Web/UI担当（〈メンバ名〉）
+  - 担当者: Web/UI担当（金）
   - ブランチ: `T-012-session-controller`
   - 対応: REQ-001, REQ-002, REQ-003, REQ-004, REQ-008, REQ-009 / DES-009
   - 完了条件: モック依存注入により `startup()` 失敗時 `STARTUP_ERROR`、難易度変更・無効コマンド無視、ヘルプ/設定モーダル開閉、カメラエラー時 `BATTLE_CAMERA_ERROR` 遷移、勝敗後 Enter で `TITLE` 復帰を検証するテストを `tests/test_web_app.py` に先に書いて失敗を確認し、`GameSessionController` の状態管理・`handle_command()`・`get_state()` を実装してテストが全件合格すること。
@@ -113,7 +113,7 @@
   - ファイル: `app/web_app.py`, `tests/test_web_app.py`
 
 - [ ] T-013 `GameSessionController` フレーム処理・5 秒回避タイマー・非同期ループのテスト作成と実装
-  - 担当者: Web/UI担当（〈メンバ名〉）
+  - 担当者: Web/UI担当（金）
   - ブランチ: `T-013-frame-dodge-timer`
   - 対応: REQ-003, REQ-004, REQ-005, REQ-006, REQ-009, NFR-004 / DES-009
   - 完了条件: モックカメラ/分類器を用い、`process_frame()` による自分ターン 3 秒確定・敵ターン 5 秒タイマー（3 秒連続一致または 0 秒時点一致で回避成功、0 秒不一致で失敗）・ヘルプ/設定/勝敗確定中のタイマー一時停止＆ポーズ誤発火防止を検証するテストを先に書いて失敗を確認し、実装してテストが全件合格すること。
@@ -121,7 +121,7 @@
   - ファイル: `app/web_app.py`, `tests/test_web_app.py`
 
 - [ ] T-014 `BattleWebServer`（HTTP API・MJPEG 配信・静的配信）のテスト作成と実装
-  - 担当者: Web/UI担当（〈メンバ名〉）
+  - 担当者: Web/UI担当（金）
   - ブランチ: `T-014-web-server-api`
   - 対応: REQ-001, REQ-004, NFR-001, NFR-002, NFR-003, NFR-004 / DES-010
   - 完了条件: `ThreadingHTTPServer` を空きポートで起動し、`GET /`, `GET /api/state`, `POST /api/command`, `GET /assets/...`（ディレクトリトラバーサル拒否含む）, `GET /video_feed`（MJPEG ヘッダ確認）を検証するテストを先に書いて失敗を確認し、`create_server()` と `run_app()` を実装してテストが全件合格すること。
@@ -129,7 +129,7 @@
   - ファイル: `app/web_app.py`, `tests/test_web_app.py`
 
 - [ ] T-015 ブラウザ UI（タイトル・6 分割戦闘画面・モーダル・キーボード・SE 再生）の実装
-  - 担当者: Web/UI担当（〈メンバ名〉）
+  - 担当者: Web/UI担当（金）
   - ブランチ: `T-015-browser-ui`
   - 対応: REQ-001, REQ-002, REQ-003, REQ-004, REQ-005, REQ-006, REQ-008, REQ-009 / DES-010
   - 完了条件: `app/static/index.html`, `app/static/style.css`, `app/static/app.js` を実装し、`UI.png` に沿った 6 領域（見本アイコン・認識アイコン・ゲーム画面・カメラ映像・ダイアログ・自分の HP/MP/状態）、タイトル/ヘルプ/設定/エラー/リザルト表示、キーボード操作、HTML5 Audio による `se_queue` 再生が動作し、静的配信テストに合格すること。
@@ -177,3 +177,4 @@
 |------------|------|----------|
 | v0.1 | | 初版 |
 | v0.2 | 2026-12-01 | `requirements.md v1.0` / `design.md v0.2` に基づき、T-001〜T-018 のタスク分解・ブランチ名・完了条件・手動テスト項目（M-01〜M-07）を作成 |
+| v0.3 | 2026-12-01 | T-001〜T-015 の担当者名を更新 |
