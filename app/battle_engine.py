@@ -1,4 +1,4 @@
-"""Battle data loading, asset validation, and battle engine module (DES-005, DES-006, DES-007)."""
+"""Battle data loading, asset validation, and battle engine module (DES-005, DES-006, DES-007, DES-008)."""
 
 from __future__ import annotations
 
@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Any
 
 from app.models import (
+    ALL_DODGE_POSES,
     SKILL_POSE_MAP,
     AssetLoadError,
     BattleActionResult,
@@ -307,6 +308,56 @@ GUARD_FORM_TURNS = 2
 CHARGE_POWER_MP_RECOVERY = 10
 DEMON_KING_MONSTER_ID = "demon_king_17"
 
+DODGE_TIME_LIMIT_SECONDS = 5.0
+ENEMY_CHARGE_MULTIPLIER = 2.3
+DEMON_KING_MAX_SUMMON_ALIVE_ENEMIES = 3
+DEMON_KING_TRIPLE_SKILL_NAME = "終末世界、独り。"
+DEMON_KING_TRIPLE_HITS = 3
+SIREN_HEAL_AMOUNT = 20
+
+_NON_ATTACK_ENEMY_SKILLS: frozenset[str] = frozenset(
+    {
+        "守りがため",
+        "力だめ",
+        "力の歌",
+        "守りの歌",
+        "風の歌",
+        "祝福の歌",
+        "魔族召喚",
+        "無の境地",
+    }
+)
+_DEBUFF_STATUS_POOL: tuple[StatusType, ...] = (
+    StatusType.ATK_DOWN,
+    StatusType.DEF_DOWN,
+    StatusType.SPD_DOWN,
+    StatusType.POISON,
+)
+_BUFF_STATUS_TYPES: frozenset[StatusType] = frozenset(
+    {
+        StatusType.ATK_UP,
+        StatusType.DEF_UP,
+        StatusType.SPD_UP,
+    }
+)
+_DEMON_KING_SUMMON_HIGH: tuple[str, ...] = (
+    "slime_01",
+    "ghost_02",
+    "mummy_03",
+    "zombie_04",
+)
+_DEMON_KING_SUMMON_MID: tuple[str, ...] = (
+    "yukionna_08",
+    "goblin_09",
+    "siren_11",
+    "skeleton_10",
+)
+_DEMON_KING_SUMMON_LOW: tuple[str, ...] = (
+    "reaper_12",
+    "dracula_13",
+    "medusa_14",
+)
+
 _PLAYER_SKILL_SPECS: dict[SkillId, dict[str, Any]] = {
     SkillId.ITTO_RYODAN: {
         "name": "一刀両断",
@@ -348,7 +399,7 @@ _PLAYER_SKILL_SPECS: dict[SkillId, dict[str, Any]] = {
 
 
 class BattleEngine:
-    """Manages battle initialization, target control, and player turn actions (DES-006, DES-007)."""
+    """Manages battle initialization, target control, player/enemy turns, and dodge resolution (DES-006, DES-007, DES-008)."""
 
     def __init__(
         self,
@@ -372,6 +423,9 @@ class BattleEngine:
         self._dodge_prompt: DodgePrompt | None = None
         self._logs: list[str] = []
         self._sound_events: list[str] = []
+        self._enemy_turn_queue: list[str] | None = None
+        self._pending_enemy_action: dict[str, Any] | None = None
+        self._summon_counter: int = 0
 
     def _require_started(self) -> None:
         if not self._started:
@@ -448,6 +502,9 @@ class BattleEngine:
         alive_indices = self._alive_enemy_indices()
         self._selected_target_index = alive_indices[0] if alive_indices else 0
         self._dodge_prompt = None
+        self._enemy_turn_queue = None
+        self._pending_enemy_action = None
+        self._summon_counter = 0
         self._logs = [f"Wave 1/{self._total_waves} 開始！"]
         self._sound_events = []
         self._started = True
@@ -820,32 +877,668 @@ class BattleEngine:
         if self._player.hp <= 0:
             self._phase = GamePhase.LOSE
             self._dodge_prompt = None
+            self._enemy_turn_queue = None
+            self._pending_enemy_action = None
             action_logs.append("主人公は倒れてしまった……敗北。")
             sound_events.append("defeat")
         elif not self._alive_enemy_indices():
-            if self._wave_index < self._total_waves:
-                self._wave_index += 1
-                self._enemies = self._spawn_wave(
-                    self._selected_pattern[self._wave_index - 1],
-                    wave_index=self._wave_index,
-                )
-                alive_indices = self._alive_enemy_indices()
-                self._selected_target_index = alive_indices[0] if alive_indices else 0
-                self._player.mp = min(
-                    self._player.max_mp,
-                    self._player.mp + PLAYER_TURN_START_MP_RECOVERY,
-                )
-                self._phase = GamePhase.PLAYER_TURN
-                self._dodge_prompt = None
-                action_logs.append(f"Wave {self._wave_index}/{self._total_waves} 開始！")
-            else:
-                self._phase = GamePhase.WIN
-                self._dodge_prompt = None
-                action_logs.append("すべての敵を倒した！ 勝利！")
-                sound_events.append("victory")
+            self._advance_wave_or_win(action_logs, sound_events)
         else:
             self._phase = GamePhase.ENEMY_TURN_PREPARE
             self._dodge_prompt = None
+            self._enemy_turn_queue = None
+            self._pending_enemy_action = None
+
+        self._logs.extend(action_logs)
+        self._sound_events = list(sound_events)
+        return BattleActionResult(
+            accepted=True,
+            reason="ok",
+            logs=list(action_logs),
+            sound_events=list(sound_events),
+            snapshot=self.get_snapshot(),
+        )
+
+    def _find_enemy_by_instance_id(self, instance_id: str) -> EnemyState | None:
+        for enemy in self._enemies:
+            if enemy.instance_id == instance_id:
+                return enemy
+        return None
+
+    def _pop_next_alive_queued_enemy(self) -> EnemyState | None:
+        if self._enemy_turn_queue is None:
+            self._enemy_turn_queue = [
+                enemy.instance_id
+                for enemy in self._enemies
+                if self._is_enemy_alive(enemy)
+            ]
+        while self._enemy_turn_queue:
+            instance_id = self._enemy_turn_queue.pop(0)
+            enemy = self._find_enemy_by_instance_id(instance_id)
+            if enemy is not None and self._is_enemy_alive(enemy):
+                return enemy
+        return None
+
+    def _has_remaining_alive_queued_enemies(self) -> bool:
+        if not self._enemy_turn_queue:
+            return False
+        while self._enemy_turn_queue:
+            enemy = self._find_enemy_by_instance_id(self._enemy_turn_queue[0])
+            if enemy is not None and self._is_enemy_alive(enemy):
+                return True
+            self._enemy_turn_queue.pop(0)
+        return False
+
+    def _select_enemy_skill(self, enemy: EnemyState) -> dict[str, Any]:
+        master = self._monsters[enemy.monster_id]
+        skills: list[dict[str, Any]] = list(master["skills"])
+
+        if enemy.monster_id == DEMON_KING_MONSTER_ID:
+            if enemy.hp == 1:
+                for skill in skills:
+                    if skill["name"] == DEMON_KING_TRIPLE_SKILL_NAME:
+                        return skill
+            eligible = [
+                skill
+                for skill in skills
+                if skill["name"] != DEMON_KING_TRIPLE_SKILL_NAME
+                and not (
+                    skill["name"] == "魔族召喚"
+                    and len(self._alive_enemy_indices())
+                    >= DEMON_KING_MAX_SUMMON_ALIVE_ENEMIES
+                )
+            ]
+        else:
+            eligible = skills
+
+        total_weight = sum(float(skill["rate"]) for skill in eligible)
+        if total_weight <= 0.0:
+            return eligible[0]
+
+        roll = self._rng.random() * total_weight
+        cumulative = 0.0
+        for skill in eligible:
+            cumulative += float(skill["rate"])
+            if roll < cumulative:
+                return skill
+        return eligible[-1]
+
+    @staticmethod
+    def _status_label(status_type: StatusType) -> str:
+        labels = {
+            StatusType.ATK_UP: "ATKアップ",
+            StatusType.DEF_UP: "DEFアップ",
+            StatusType.SPD_UP: "SPDアップ",
+            StatusType.ATK_DOWN: "ATKダウン",
+            StatusType.DEF_DOWN: "DEFダウン",
+            StatusType.SPD_DOWN: "SPDダウン",
+            StatusType.POISON: "毒",
+        }
+        return labels[status_type]
+
+    @staticmethod
+    def _decrement_statuses(statuses: list[StatusEffect]) -> list[StatusEffect]:
+        updated: list[StatusEffect] = []
+        for status in statuses:
+            next_turns = status.remaining_turns - 1
+            if next_turns > 0:
+                updated.append(
+                    StatusEffect(
+                        status_type=status.status_type,
+                        remaining_turns=next_turns,
+                    )
+                )
+        return updated
+
+    def _advance_wave_or_win(
+        self,
+        logs: list[str],
+        sound_events: list[str],
+    ) -> None:
+        self._dodge_prompt = None
+        self._enemy_turn_queue = None
+        self._pending_enemy_action = None
+        if self._wave_index < self._total_waves:
+            self._wave_index += 1
+            self._enemies = self._spawn_wave(
+                self._selected_pattern[self._wave_index - 1],
+                wave_index=self._wave_index,
+            )
+            alive_indices = self._alive_enemy_indices()
+            self._selected_target_index = alive_indices[0] if alive_indices else 0
+            self._player.mp = min(
+                self._player.max_mp,
+                self._player.mp + PLAYER_TURN_START_MP_RECOVERY,
+            )
+            self._phase = GamePhase.PLAYER_TURN
+            logs.append(f"Wave {self._wave_index}/{self._total_waves} 開始！")
+        else:
+            self._phase = GamePhase.WIN
+            logs.append("すべての敵を倒した！ 勝利！")
+            sound_events.append("victory")
+
+    def _apply_enemy_poison_damage(
+        self,
+        enemy: EnemyState,
+        logs: list[str],
+        sound_events: list[str],
+    ) -> None:
+        if not self._is_enemy_alive(enemy):
+            return
+        has_poison = any(s.status_type == StatusType.POISON for s in enemy.statuses)
+        if not has_poison:
+            return
+
+        poison_damage = max(1, math.floor(enemy.max_hp * POISON_MAX_HP_RATIO))
+        if (
+            enemy.monster_id == DEMON_KING_MONSTER_ID
+            and not enemy.endure_used
+            and enemy.hp > 1
+            and enemy.hp - poison_damage <= 0
+        ):
+            enemy.hp = 1
+            enemy.endure_used = True
+            enemy.alive = True
+            logs.append(f"{enemy.name}は毒により{poison_damage}のダメージを受けた！")
+            logs.append(f"{enemy.name}はHP1で耐えた！")
+        else:
+            enemy.hp = max(0, enemy.hp - poison_damage)
+            logs.append(f"{enemy.name}は毒により{poison_damage}のダメージを受けた！")
+            if enemy.hp == 0:
+                enemy.alive = False
+                logs.append(f"{enemy.name}は倒れた！")
+        sound_events.append("damage")
+
+    def _finish_enemy_round(
+        self,
+        logs: list[str],
+        sound_events: list[str],
+    ) -> None:
+        self._player.statuses = self._decrement_statuses(self._player.statuses)
+        for enemy in self._enemies:
+            if self._is_enemy_alive(enemy):
+                enemy.statuses = self._decrement_statuses(enemy.statuses)
+
+        self._enemy_turn_queue = None
+        self._pending_enemy_action = None
+        self._dodge_prompt = None
+
+        if not self._alive_enemy_indices():
+            self._advance_wave_or_win(logs, sound_events)
+        else:
+            self._sync_target_to_alive()
+            self._player.mp = min(
+                self._player.max_mp,
+                self._player.mp + PLAYER_TURN_START_MP_RECOVERY,
+            )
+            self._phase = GamePhase.PLAYER_TURN
+
+    def _complete_enemy_actor_turn(
+        self,
+        actor: EnemyState,
+        logs: list[str],
+        sound_events: list[str],
+    ) -> None:
+        self._sync_target_to_alive()
+        self._apply_enemy_poison_damage(actor, logs, sound_events)
+        self._sync_target_to_alive()
+
+        if self._player.hp <= 0:
+            self._phase = GamePhase.LOSE
+            self._dodge_prompt = None
+            self._pending_enemy_action = None
+            self._enemy_turn_queue = None
+            logs.append("主人公は倒れてしまった……敗北。")
+            sound_events.append("defeat")
+            return
+
+        if self._has_remaining_alive_queued_enemies():
+            self._phase = GamePhase.ENEMY_TURN_PREPARE
+            return
+
+        self._finish_enemy_round(logs, sound_events)
+
+    def _execute_non_attack_enemy_skill(
+        self,
+        actor: EnemyState,
+        skill: dict[str, Any],
+        logs: list[str],
+        sound_events: list[str],
+    ) -> None:
+        skill_name = str(skill["name"])
+        logs.append(f"{actor.name}の{skill_name}！")
+
+        if skill_name == "守りがため":
+            turns = 3 if actor.monster_id == "golem_07" else 2
+            actor.statuses.append(StatusEffect(StatusType.DEF_UP, turns))
+            logs.append(f"{actor.name}に{turns}ターンの間DEFアップを付与した！")
+            sound_events.append("buff")
+
+        elif skill_name == "力だめ":
+            actor.is_charged = True
+            logs.append(f"{actor.name}は力をためた！ 次の攻撃威力が2.3倍になる！")
+            sound_events.append("buff")
+
+        elif skill_name in ("力の歌", "守りの歌", "風の歌"):
+            status_map = {
+                "力の歌": StatusType.ATK_UP,
+                "守りの歌": StatusType.DEF_UP,
+                "風の歌": StatusType.SPD_UP,
+            }
+            status_type = status_map[skill_name]
+            for enemy in self._enemies:
+                if self._is_enemy_alive(enemy):
+                    enemy.statuses.append(StatusEffect(status_type, 2))
+            logs.append(
+                f"敵全体に2ターンの間{self._status_label(status_type)}を付与した！"
+            )
+            sound_events.append("buff")
+
+        elif skill_name == "祝福の歌":
+            for enemy in self._enemies:
+                if self._is_enemy_alive(enemy):
+                    enemy.hp = min(enemy.max_hp, enemy.hp + SIREN_HEAL_AMOUNT)
+            logs.append(f"敵全体のHPが{SIREN_HEAL_AMOUNT}回復した！")
+            sound_events.append("heal")
+
+        elif skill_name == "魔族召喚":
+            if actor.hp * 100 >= actor.max_hp * 40:
+                pool = _DEMON_KING_SUMMON_HIGH
+            elif actor.hp * 100 >= actor.max_hp * 10:
+                pool = _DEMON_KING_SUMMON_MID
+            else:
+                pool = _DEMON_KING_SUMMON_LOW
+
+            summoned_id = self._rng.choice(pool)
+            master = self._monsters[summoned_id]
+            self._summon_counter += 1
+            summoned = EnemyState(
+                instance_id=f"w{self._wave_index}_s{self._summon_counter}_{summoned_id}",
+                monster_id=summoned_id,
+                name=master["name"],
+                image_path=master["image"],
+                hp=int(master["hp"]),
+                max_hp=int(master["maxHp"]),
+                atk=int(master["atk"]),
+                def_=int(master["def"]),
+                spd=int(master["spd"]),
+                statuses=[],
+                is_charged=False,
+                endure_used=False,
+                alive=True,
+            )
+            self._enemies.append(summoned)
+            logs.append(f"{actor.name}は{summoned.name}を召喚した！")
+            sound_events.append("skill")
+
+        elif skill_name == "無の境地":
+            self._player.statuses = [
+                s
+                for s in self._player.statuses
+                if s.status_type not in _BUFF_STATUS_TYPES
+            ]
+            logs.append("主人公の能力アップ効果がすべて解除された！")
+            sound_events.append("skill")
+
+    def _apply_psycho_impulse_splash(
+        self,
+        actor: EnemyState,
+        charge_mult: float,
+        logs: list[str],
+    ) -> None:
+        alive_enemies = [
+            self._enemies[idx] for idx in self._alive_enemy_indices()
+        ]
+        if not alive_enemies:
+            return
+        target = self._rng.choice(alive_enemies)
+        actor_atk = self._effective_stat(
+            actor.atk,
+            actor.statuses,
+            StatusType.ATK_UP,
+            StatusType.ATK_DOWN,
+        )
+        target_def = self._effective_stat(
+            target.def_,
+            target.statuses,
+            StatusType.DEF_UP,
+            StatusType.DEF_DOWN,
+        )
+        damage = self.calculate_damage(actor_atk * 1.5 * charge_mult, target_def)
+        logs.append(f"サイコの衝動の余波が{target.name}に襲いかかる！")
+        self._apply_damage_to_enemy(target, damage, logs)
+
+    def _create_dodge_prompt(
+        self,
+        actor: EnemyState,
+        skill_name: str,
+        *,
+        hit_index: int = 1,
+        total_hits: int = 1,
+    ) -> DodgePrompt:
+        target_pose = self._rng.choice(ALL_DODGE_POSES)
+        return DodgePrompt(
+            enemy_instance_id=actor.instance_id,
+            enemy_name=actor.name,
+            skill_name=skill_name,
+            target_pose=target_pose,
+            time_limit_seconds=DODGE_TIME_LIMIT_SECONDS,
+            remaining_seconds=DODGE_TIME_LIMIT_SECONDS,
+            hit_index=hit_index,
+            total_hits=total_hits,
+        )
+
+    def prepare_next_enemy_action(self) -> BattleActionResult:
+        """Select and prepare the next alive enemy's action during ENEMY_TURN_PREPARE (DES-008)."""
+        self._require_started()
+
+        if self._phase != GamePhase.ENEMY_TURN_PREPARE:
+            self._sound_events = []
+            return BattleActionResult(
+                accepted=False,
+                reason="invalid_phase",
+                logs=[],
+                sound_events=[],
+                snapshot=self.get_snapshot(),
+            )
+
+        action_logs: list[str] = []
+        sound_events: list[str] = []
+
+        actor = self._pop_next_alive_queued_enemy()
+        if actor is None:
+            self._finish_enemy_round(action_logs, sound_events)
+            self._logs.extend(action_logs)
+            self._sound_events = list(sound_events)
+            return BattleActionResult(
+                accepted=True,
+                reason="ok",
+                logs=list(action_logs),
+                sound_events=list(sound_events),
+                snapshot=self.get_snapshot(),
+            )
+
+        skill = self._select_enemy_skill(actor)
+        skill_name = str(skill["name"])
+
+        if skill_name in _NON_ATTACK_ENEMY_SKILLS:
+            self._dodge_prompt = None
+            self._pending_enemy_action = None
+            self._execute_non_attack_enemy_skill(
+                actor, skill, action_logs, sound_events
+            )
+            self._complete_enemy_actor_turn(actor, action_logs, sound_events)
+        else:
+            total_hits = (
+                DEMON_KING_TRIPLE_HITS
+                if skill_name == DEMON_KING_TRIPLE_SKILL_NAME
+                else 1
+            )
+            charge_mult = (
+                ENEMY_CHARGE_MULTIPLIER if actor.is_charged else 1.0
+            )
+            self._pending_enemy_action = {
+                "actor_instance_id": actor.instance_id,
+                "skill": copy.deepcopy(skill),
+                "hit_index": 1,
+                "total_hits": total_hits,
+                "charge_mult": charge_mult,
+            }
+            self._dodge_prompt = self._create_dodge_prompt(
+                actor,
+                skill_name,
+                hit_index=1,
+                total_hits=total_hits,
+            )
+            self._phase = GamePhase.ENEMY_DODGE
+            action_logs.append(f"{actor.name}の{skill_name}！ ポーズをとって回避せよ！")
+
+        self._logs.extend(action_logs)
+        self._sound_events = list(sound_events)
+        return BattleActionResult(
+            accepted=True,
+            reason="ok",
+            logs=list(action_logs),
+            sound_events=list(sound_events),
+            snapshot=self.get_snapshot(),
+        )
+
+    def resolve_enemy_dodge(self, is_dodged: bool) -> BattleActionResult:
+        """Resolve the current enemy attack's dodge outcome during ENEMY_DODGE (DES-008)."""
+        self._require_started()
+
+        if (
+            self._phase != GamePhase.ENEMY_DODGE
+            or self._pending_enemy_action is None
+            or self._dodge_prompt is None
+        ):
+            self._sound_events = []
+            return BattleActionResult(
+                accepted=False,
+                reason="invalid_phase",
+                logs=[],
+                sound_events=[],
+                snapshot=self.get_snapshot(),
+            )
+
+        pending = self._pending_enemy_action
+        actor = self._find_enemy_by_instance_id(str(pending["actor_instance_id"]))
+        if actor is None:
+            self._pending_enemy_action = None
+            self._dodge_prompt = None
+            self._sound_events = []
+            return BattleActionResult(
+                accepted=False,
+                reason="invalid_phase",
+                logs=[],
+                sound_events=[],
+                snapshot=self.get_snapshot(),
+            )
+
+        skill: dict[str, Any] = pending["skill"]
+        skill_name = str(skill["name"])
+        hit_index = int(pending["hit_index"])
+        total_hits = int(pending["total_hits"])
+        charge_mult = float(pending["charge_mult"])
+        actor.is_charged = False
+
+        action_logs: list[str] = []
+        sound_events: list[str] = []
+
+        actor_atk = self._effective_stat(
+            actor.atk,
+            actor.statuses,
+            StatusType.ATK_UP,
+            StatusType.ATK_DOWN,
+        )
+        player_def = self._effective_stat(
+            self._player.def_,
+            self._player.statuses,
+            StatusType.DEF_UP,
+            StatusType.DEF_DOWN,
+        )
+
+        # Handle Demon King's 3-hit combo skill "終末世界、独り。"
+        if skill_name == DEMON_KING_TRIPLE_SKILL_NAME:
+            if is_dodged:
+                action_logs.append(
+                    f"主人公は{actor.name}の{skill_name}（{hit_index}/{total_hits}撃目）を回避した！"
+                )
+                sound_events.append("dodge_success")
+            else:
+                power = actor_atk * float(skill["powerRate"]) * charge_mult
+                damage = self.calculate_damage(power, player_def)
+                self._player.hp = max(0, self._player.hp - damage)
+                action_logs.append(
+                    f"{actor.name}の{skill_name}（{hit_index}/{total_hits}撃目）！ 主人公は{damage}のダメージを受けた！"
+                )
+                sound_events.append("damage")
+
+            if self._player.hp <= 0:
+                self._phase = GamePhase.LOSE
+                self._dodge_prompt = None
+                self._pending_enemy_action = None
+                self._enemy_turn_queue = None
+                action_logs.append("主人公は倒れてしまった……敗北。")
+                sound_events.append("defeat")
+            elif hit_index < total_hits:
+                next_hit = hit_index + 1
+                pending["hit_index"] = next_hit
+                self._dodge_prompt = self._create_dodge_prompt(
+                    actor,
+                    skill_name,
+                    hit_index=next_hit,
+                    total_hits=total_hits,
+                )
+                self._phase = GamePhase.ENEMY_DODGE
+            else:
+                # Survived all 3 hits -> aftermath hits all other alive enemies
+                aftermath_power = actor_atk * float(skill["powerRate"]) * charge_mult
+                for other in self._enemies:
+                    if other.instance_id != actor.instance_id and self._is_enemy_alive(other):
+                        other_def = self._effective_stat(
+                            other.def_,
+                            other.statuses,
+                            StatusType.DEF_UP,
+                            StatusType.DEF_DOWN,
+                        )
+                        aftermath_dmg = self.calculate_damage(aftermath_power, other_def)
+                        self._apply_damage_to_enemy(other, aftermath_dmg, action_logs)
+                action_logs.append("魔王を倒せ")
+                self._pending_enemy_action = None
+                self._dodge_prompt = None
+                self._complete_enemy_actor_turn(actor, action_logs, sound_events)
+
+            self._logs.extend(action_logs)
+            self._sound_events = list(sound_events)
+            return BattleActionResult(
+                accepted=True,
+                reason="ok",
+                logs=list(action_logs),
+                sound_events=list(sound_events),
+                snapshot=self.get_snapshot(),
+            )
+
+        # Standard single-hit enemy attack skills
+        if is_dodged:
+            action_logs.append(f"主人公は{actor.name}の{skill_name}を回避した！")
+            sound_events.append("dodge_success")
+
+            if actor.monster_id == "zombie_04" and skill_name == "ゾンビウイルス":
+                if self._rng.random() < 0.5:
+                    actor.statuses.append(StatusEffect(StatusType.POISON, 3))
+                    action_logs.append(f"{actor.name}は誤って毒状態になった！")
+
+            elif actor.monster_id == "medusa_14" and skill_name == "蛇の目":
+                actor_def = self._effective_stat(
+                    actor.def_,
+                    actor.statuses,
+                    StatusType.DEF_UP,
+                    StatusType.DEF_DOWN,
+                )
+                self_power = actor_atk * float(skill["powerRate"]) * charge_mult
+                self_dmg = self.calculate_damage(self_power, actor_def)
+                action_logs.append(f"{skill_name}が跳ね返り、{actor.name}自身に当たった！")
+                self._apply_damage_to_enemy(actor, self_dmg, action_logs)
+                sound_events.append("damage")
+
+            elif actor.monster_id == "madman_06" and skill_name == "サイコの衝動":
+                self._apply_psycho_impulse_splash(actor, charge_mult, action_logs)
+
+        else:
+            if actor.monster_id == "skeleton_10" and skill_name == "一閃":
+                power_rate = self._rng.uniform(0.8, 1.2)
+            else:
+                power_rate = float(skill["powerRate"])
+
+            if power_rate > 0.0:
+                damage = self.calculate_damage(
+                    actor_atk * power_rate * charge_mult,
+                    player_def,
+                )
+                self._player.hp = max(0, self._player.hp - damage)
+                action_logs.append(
+                    f"{actor.name}の{skill_name}が命中！ 主人公は{damage}のダメージを受けた！"
+                )
+                sound_events.append("damage")
+            else:
+                damage = 0
+                action_logs.append(f"{actor.name}の{skill_name}が命中！")
+                sound_events.append("damage")
+
+            # On-hit special effects
+            if actor.monster_id == "mummy_03" and skill_name == "ベタベタ包帯":
+                self._player.statuses.append(StatusEffect(StatusType.SPD_DOWN, 3))
+                action_logs.append("主人公に3ターンの間SPDダウンを付与された！")
+
+            elif actor.monster_id == "zombie_04" and skill_name == "ゾンビウイルス":
+                self._player.statuses.append(StatusEffect(StatusType.POISON, 3))
+                action_logs.append("主人公は3ターンの間毒状態になった！")
+
+            elif actor.monster_id == "madman_06" and skill_name == "サイコの衝動":
+                self._apply_psycho_impulse_splash(actor, charge_mult, action_logs)
+
+            elif actor.monster_id == "yukionna_08" and skill_name == "大吹雪":
+                if self._rng.random() < 0.5:
+                    self._player.statuses.append(StatusEffect(StatusType.ATK_DOWN, 2))
+                    action_logs.append("主人公に2ターンの間ATKダウンを付与された！")
+                if self._rng.random() < 0.5:
+                    self._player.statuses.append(StatusEffect(StatusType.DEF_DOWN, 2))
+                    action_logs.append("主人公に2ターンの間DEFダウンを付与された！")
+
+            elif actor.monster_id == "siren_11" and skill_name == "呪いの歌":
+                chosen = self._rng.choice(_DEBUFF_STATUS_POOL)
+                self._player.statuses.append(StatusEffect(chosen, 3))
+                action_logs.append(
+                    f"主人公に3ターンの間{self._status_label(chosen)}を付与された！"
+                )
+
+            elif skill_name == "呪い" and actor.monster_id in (
+                "reaper_12",
+                "dracula_13",
+            ):
+                chosen_pair = self._rng.sample(_DEBUFF_STATUS_POOL, 2)
+                for status_type in chosen_pair:
+                    self._player.statuses.append(StatusEffect(status_type, 3))
+                    action_logs.append(
+                        f"主人公に3ターンの間{self._status_label(status_type)}を付与された！"
+                    )
+
+            elif actor.monster_id == "dracula_13" and skill_name == "吸血":
+                heal_amount = math.ceil(damage / 2)
+                prev_hp = actor.hp
+                actor.hp = min(actor.max_hp, actor.hp + heal_amount)
+                healed = actor.hp - prev_hp
+                action_logs.append(f"{actor.name}はHPを{healed}回復した！")
+                sound_events.append("heal")
+
+            elif actor.monster_id == "dread_angel_15" and skill_name == "祝福の旋律":
+                actor.hp = actor.max_hp
+                action_logs.append(f"{actor.name}はHPを全回復した！")
+                sound_events.append("heal")
+
+            elif actor.monster_id == "salvation_demon_16" and skill_name == "呪詛の囁き":
+                actor.statuses.append(StatusEffect(StatusType.DEF_UP, 5))
+                self._player.statuses.append(StatusEffect(StatusType.POISON, 3))
+                action_logs.append(
+                    f"{actor.name}に5ターンの間DEFアップが付与され、主人公は3ターンの間毒状態になった！"
+                )
+
+            elif actor.monster_id == DEMON_KING_MONSTER_ID and skill_name == "真暗の創始":
+                guaranteed = self._rng.choice(_DEBUFF_STATUS_POOL)
+                applied: list[StatusType] = [guaranteed]
+                for candidate in _DEBUFF_STATUS_POOL:
+                    if candidate != guaranteed and self._rng.random() < 0.8:
+                        applied.append(candidate)
+                for status_type in applied:
+                    self._player.statuses.append(StatusEffect(status_type, 3))
+                    action_logs.append(
+                        f"主人公に3ターンの間{self._status_label(status_type)}を付与された！"
+                    )
+
+        self._pending_enemy_action = None
+        self._dodge_prompt = None
+        self._complete_enemy_actor_turn(actor, action_logs, sound_events)
 
         self._logs.extend(action_logs)
         self._sound_events = list(sound_events)
