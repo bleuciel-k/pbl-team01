@@ -1,18 +1,19 @@
-"""Tests for BattleDataLoader and patterns.json in app.battle_engine (DES-005 / T-007).
+"""Tests for BattleDataLoader and BattleEngine in app.battle_engine (DES-005 / T-007, DES-006 / T-008).
 
-Covers REQ-001, REQ-002, NFR-003.
+Covers REQ-001, REQ-002, REQ-004, REQ-005, REQ-008, NFR-003.
 """
 
 from __future__ import annotations
 
 import json
+import random
 import shutil
 import tempfile
 import unittest
 from pathlib import Path
 
-from app.battle_engine import BattleDataLoader
-from app.models import AssetLoadError, Difficulty, PoseId
+from app.battle_engine import BattleDataLoader, BattleEngine
+from app.models import AssetLoadError, Difficulty, GamePhase, PoseId
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 REPO_DATA_DIR = REPO_ROOT / "data"
@@ -357,6 +358,213 @@ class TestBattleDataLoader(unittest.TestCase):
             with self.assertRaises(AssetLoadError) as ctx:
                 loader.load_monsters()
             self.assertIn(str(monsters_path), str(ctx.exception))
+
+
+class TestBattleEngineInitAndTarget(unittest.TestCase):
+    """Unit tests for BattleEngine initialization, difficulty, and target control (DES-006 / T-008)."""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        loader = BattleDataLoader(REPO_DATA_DIR)
+        cls.monsters = loader.load_monsters()
+        cls.patterns = loader.load_patterns()
+
+    def _make_three_enemy_engine(self) -> BattleEngine:
+        custom_patterns = {
+            Difficulty.EASY: [[["slime_01", "mummy_03", "ghost_02"], ["slime_01"], ["slime_01"]]],
+            Difficulty.NORMAL: [[["slime_01", "mummy_03", "ghost_02"], ["slime_01"], ["slime_01"]]],
+            Difficulty.HARD: [[["slime_01", "mummy_03", "ghost_02"], ["slime_01"], ["slime_01"]]],
+        }
+        return BattleEngine(self.monsters, custom_patterns, rng=random.Random(0))
+
+    def test_REQ_002_REQ_004_start_battle_default_normal_initializes_player_and_wave1(
+        self,
+    ) -> None:
+        """REQ-002, REQ-004: Default start_battle() applies NORMAL, HP=30/MP=10, and Wave 1."""
+        seed = 42
+        expected_pattern = random.Random(seed).choice(self.patterns[Difficulty.NORMAL])
+        expected_wave1 = expected_pattern[0]
+
+        engine = BattleEngine(self.monsters, self.patterns, rng=random.Random(seed))
+        snapshot = engine.start_battle()
+
+        self.assertEqual(snapshot.difficulty, Difficulty.NORMAL)
+        self.assertEqual(snapshot.wave_index, 1)
+        self.assertEqual(snapshot.total_waves, 3)
+        self.assertEqual(snapshot.phase, GamePhase.PLAYER_TURN)
+        self.assertIsNone(snapshot.dodge_prompt)
+        self.assertEqual(snapshot.selected_target_index, 0)
+
+        # Player initial state: HP=30, MP=10 (0 + 10 turn-1 start), no statuses, not charged
+        player = snapshot.player
+        self.assertEqual(player.hp, 30)
+        self.assertEqual(player.max_hp, 30)
+        self.assertEqual(player.mp, 10)
+        self.assertEqual(player.max_mp, 100)
+        self.assertEqual(player.atk, 15)
+        self.assertEqual(player.def_, 5)
+        self.assertEqual(player.spd, 20)
+        self.assertEqual(player.statuses, [])
+        self.assertFalse(player.is_charged)
+
+        # Wave 1 enemies match the seeded NORMAL pattern and master definitions
+        self.assertEqual([e.monster_id for e in snapshot.enemies], expected_wave1)
+        self.assertEqual(len({e.instance_id for e in snapshot.enemies}), len(expected_wave1))
+        for enemy, monster_id in zip(snapshot.enemies, expected_wave1):
+            master = self.monsters[monster_id]
+            self.assertEqual(enemy.name, master["name"])
+            self.assertEqual(enemy.image_path, master["image"])
+            self.assertEqual(enemy.hp, master["hp"])
+            self.assertEqual(enemy.max_hp, master["maxHp"])
+            self.assertEqual(enemy.atk, master["atk"])
+            self.assertEqual(enemy.def_, master["def"])
+            self.assertEqual(enemy.spd, master["spd"])
+            self.assertEqual(enemy.statuses, [])
+            self.assertFalse(enemy.is_charged)
+            self.assertFalse(enemy.endure_used)
+            self.assertTrue(enemy.alive)
+
+        # Snapshot can be serialized to JSON
+        serialized = json.dumps(snapshot.to_dict(), ensure_ascii=False)
+        self.assertIn('"phase": "player_turn"', serialized)
+
+    def test_REQ_002_start_battle_seeded_rng_and_all_difficulties(self) -> None:
+        """REQ-002: Seeded RNG reproduces selection and selects valid patterns per Difficulty."""
+        for difficulty in Difficulty:
+            with self.subTest(difficulty=difficulty):
+                engine_a = BattleEngine(self.monsters, self.patterns, rng=random.Random(7))
+                engine_b = BattleEngine(self.monsters, self.patterns, rng=random.Random(7))
+
+                snap_a = engine_a.start_battle(difficulty)
+                snap_b = engine_b.start_battle(difficulty)
+
+                self.assertEqual(snap_a.difficulty, difficulty)
+                self.assertEqual(
+                    [e.monster_id for e in snap_a.enemies],
+                    [e.monster_id for e in snap_b.enemies],
+                )
+
+                valid_wave1_sets = [pattern[0] for pattern in self.patterns[difficulty]]
+                self.assertIn([e.monster_id for e in snap_a.enemies], valid_wave1_sets)
+
+                # Multiple seeds should cover more than a single pattern candidate
+                observed = set()
+                for seed in range(50):
+                    eng = BattleEngine(self.monsters, self.patterns, rng=random.Random(seed))
+                    snap = eng.start_battle(difficulty)
+                    observed.add(tuple(e.monster_id for e in snap.enemies))
+                self.assertGreater(len(observed), 1)
+
+    def test_REQ_002_start_battle_invalid_difficulty_raises_value_error(self) -> None:
+        """REQ-002: Undefined or non-Difficulty values raise ValueError in start_battle()."""
+        engine = BattleEngine(self.monsters, self.patterns, rng=random.Random(1))
+        for invalid in ("extreme", "normal", None, 123):
+            with self.subTest(invalid=invalid):
+                with self.assertRaises(ValueError):
+                    engine.start_battle(invalid)  # type: ignore[arg-type]
+
+        partial_patterns = {Difficulty.EASY: self.patterns[Difficulty.EASY]}
+        engine_missing = BattleEngine(self.monsters, partial_patterns, rng=random.Random(1))
+        with self.assertRaises(ValueError):
+            engine_missing.start_battle(Difficulty.HARD)
+
+    def test_REQ_004_get_snapshot_requires_start_and_returns_defensive_copy(self) -> None:
+        """REQ-004: get_snapshot() requires battle start and protects internal state from mutation."""
+        engine = self._make_three_enemy_engine()
+        with self.assertRaises(RuntimeError):
+            engine.get_snapshot()
+
+        started = engine.start_battle(Difficulty.EASY)
+        snap = engine.get_snapshot()
+        self.assertEqual(snap, started)
+
+        snap.player.hp = 1
+        snap.enemies[0].hp = 0
+        snap.enemies[0].alive = False
+
+        fresh = engine.get_snapshot()
+        self.assertEqual(fresh.player.hp, 30)
+        self.assertEqual(fresh.enemies[0].hp, self.monsters["slime_01"]["hp"])
+        self.assertTrue(fresh.enemies[0].alive)
+
+    def test_REQ_002_REQ_004_start_battle_resets_previous_state(self) -> None:
+        """REQ-002, REQ-004: Calling start_battle() again resets player, target, and wave state."""
+        engine = BattleEngine(self.monsters, self.patterns, rng=random.Random(3))
+        engine.start_battle(Difficulty.EASY)
+        engine.select_target_relative(1)
+
+        restarted = engine.start_battle(Difficulty.HARD)
+        self.assertEqual(restarted.difficulty, Difficulty.HARD)
+        self.assertEqual(restarted.wave_index, 1)
+        self.assertEqual(restarted.phase, GamePhase.PLAYER_TURN)
+        self.assertEqual(restarted.player.hp, 30)
+        self.assertEqual(restarted.player.mp, 10)
+        self.assertEqual(restarted.selected_target_index, 0)
+        valid_hard_wave1 = [p[0] for p in self.patterns[Difficulty.HARD]]
+        self.assertIn([e.monster_id for e in restarted.enemies], valid_hard_wave1)
+
+    def test_REQ_005_REQ_008_select_target_relative_wraps_and_skips_dead_enemies(self) -> None:
+        """REQ-005, REQ-008: select_target_relative() cycles only over alive enemies (AC-008-3)."""
+        engine = self._make_three_enemy_engine()
+        snap = engine.start_battle(Difficulty.NORMAL)
+        self.assertEqual(snap.selected_target_index, 0)
+
+        # All 3 alive: forward wrap 0 -> 1 -> 2 -> 0
+        self.assertEqual(engine.select_target_relative(1).selected_target_index, 1)
+        self.assertEqual(engine.select_target_relative(1).selected_target_index, 2)
+        self.assertEqual(engine.select_target_relative(1).selected_target_index, 0)
+
+        # Backward wrap 0 -> 2 -> 1
+        self.assertEqual(engine.select_target_relative(-1).selected_target_index, 2)
+        self.assertEqual(engine.select_target_relative(-1).selected_target_index, 1)
+
+        # Mark enemy 1 as defeated (HP=0, alive=False) and reset selection to 0
+        engine.select_target_index(0)
+        engine._enemies[1].hp = 0
+        engine._enemies[1].alive = False
+
+        # Forward skips dead index 1: 0 -> 2 -> 0
+        self.assertEqual(engine.select_target_relative(1).selected_target_index, 2)
+        self.assertEqual(engine.select_target_relative(1).selected_target_index, 0)
+
+        # Backward skips dead index 1: 0 -> 2 -> 0
+        self.assertEqual(engine.select_target_relative(-1).selected_target_index, 2)
+        self.assertEqual(engine.select_target_relative(-1).selected_target_index, 0)
+
+        # Even if only hp == 0 (alive flag stale), treat as unselectable
+        engine._enemies[0].hp = 0
+        self.assertEqual(engine.select_target_relative(1).selected_target_index, 2)
+        self.assertEqual(engine.select_target_relative(-1).selected_target_index, 2)
+        self.assertEqual(engine.get_snapshot().selected_target_index, 2)
+
+    def test_REQ_005_REQ_008_select_target_index_selects_alive_and_ignores_dead_or_invalid(
+        self,
+    ) -> None:
+        """REQ-005, REQ-008: select_target_index() allows alive enemies and rejects HP 0 or out-of-range."""
+        engine = self._make_three_enemy_engine()
+        engine.start_battle(Difficulty.NORMAL)
+
+        self.assertEqual(engine.select_target_index(2).selected_target_index, 2)
+        self.assertEqual(engine.select_target_index(1).selected_target_index, 1)
+        self.assertEqual(engine.select_target_index(0).selected_target_index, 0)
+
+        # Defeat enemy 1; selecting index 1 must keep current selection (0)
+        engine._enemies[1].hp = 0
+        engine._enemies[1].alive = False
+        self.assertEqual(engine.select_target_index(1).selected_target_index, 0)
+
+        # Selecting alive enemy 2 still succeeds
+        self.assertEqual(engine.select_target_index(2).selected_target_index, 2)
+
+        # Out-of-range indices (including negative) must not change selection
+        for bad_index in (-1, -2, 3, 99):
+            with self.subTest(bad_index=bad_index):
+                self.assertEqual(
+                    engine.select_target_index(bad_index).selected_target_index,
+                    2,
+                )
+
+        self.assertEqual(engine.get_snapshot().selected_target_index, 2)
 
 
 if __name__ == "__main__":

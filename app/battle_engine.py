@@ -1,12 +1,23 @@
-"""Battle data loading and asset validation module (DES-005)."""
+"""Battle data loading, asset validation, and battle engine module (DES-005, DES-006)."""
 
 from __future__ import annotations
 
+import copy
 import json
+import random
 from pathlib import Path
 from typing import Any
 
-from app.models import AssetLoadError, Difficulty, PoseId
+from app.models import (
+    AssetLoadError,
+    BattleSnapshot,
+    Difficulty,
+    DodgePrompt,
+    EnemyState,
+    GamePhase,
+    PlayerState,
+    PoseId,
+)
 
 REQUIRED_SE_FILES: tuple[str, ...] = (
     "attack.wav",
@@ -267,3 +278,188 @@ class BattleDataLoader:
             raise AssetLoadError(f"Missing or unreadable required assets: {joined}")
 
         return validated
+
+
+PLAYER_INITIAL_HP = 30
+PLAYER_MAX_HP = 30
+PLAYER_INITIAL_MP = 0
+PLAYER_TURN_START_MP_RECOVERY = 10
+PLAYER_MAX_MP = 100
+PLAYER_BASE_ATK = 15
+PLAYER_BASE_DEF = 5
+PLAYER_BASE_SPD = 20
+
+
+class BattleEngine:
+    """Manages battle initialization, difficulty selection, and target control (DES-006)."""
+
+    def __init__(
+        self,
+        monsters: dict[str, dict[str, Any]],
+        patterns: dict[Difficulty, list[list[list[str]]]],
+        rng: random.Random | None = None,
+    ) -> None:
+        self._monsters: dict[str, dict[str, Any]] = copy.deepcopy(monsters)
+        self._patterns: dict[Difficulty, list[list[list[str]]]] = copy.deepcopy(patterns)
+        self._rng: random.Random = rng if rng is not None else random.Random()
+
+        self._started: bool = False
+        self._difficulty: Difficulty = Difficulty.NORMAL
+        self._selected_pattern: list[list[str]] = []
+        self._wave_index: int = 0
+        self._total_waves: int = 0
+        self._phase: GamePhase = GamePhase.PLAYER_TURN
+        self._player: PlayerState = PlayerState()
+        self._enemies: list[EnemyState] = []
+        self._selected_target_index: int = 0
+        self._dodge_prompt: DodgePrompt | None = None
+        self._logs: list[str] = []
+        self._sound_events: list[str] = []
+
+    def _require_started(self) -> None:
+        if not self._started:
+            raise RuntimeError("Battle has not been started. Call start_battle() first.")
+
+    @staticmethod
+    def _is_enemy_alive(enemy: EnemyState) -> bool:
+        return enemy.alive and enemy.hp > 0
+
+    def _alive_enemy_indices(self) -> list[int]:
+        return [
+            idx
+            for idx, enemy in enumerate(self._enemies)
+            if self._is_enemy_alive(enemy)
+        ]
+
+    def _spawn_wave(self, monster_ids: list[str], wave_index: int) -> list[EnemyState]:
+        enemies: list[EnemyState] = []
+        for idx, monster_id in enumerate(monster_ids):
+            master = self._monsters.get(monster_id)
+            if master is None:
+                raise ValueError(f"Unknown monster_id in wave pattern: {monster_id!r}")
+            enemies.append(
+                EnemyState(
+                    instance_id=f"w{wave_index}_{idx}_{monster_id}",
+                    monster_id=monster_id,
+                    name=master["name"],
+                    image_path=master["image"],
+                    hp=int(master["hp"]),
+                    max_hp=int(master["maxHp"]),
+                    atk=int(master["atk"]),
+                    def_=int(master["def"]),
+                    spd=int(master["spd"]),
+                    statuses=[],
+                    is_charged=False,
+                    endure_used=False,
+                    alive=True,
+                )
+            )
+        return enemies
+
+    def start_battle(self, difficulty: Difficulty = Difficulty.NORMAL) -> BattleSnapshot:
+        """Initialize a new battle for the selected difficulty and spawn Wave 1."""
+        if not isinstance(difficulty, Difficulty):
+            raise ValueError(f"Undefined difficulty: {difficulty!r}")
+
+        candidates = self._patterns.get(difficulty)
+        if not candidates:
+            raise ValueError(f"No wave patterns defined for difficulty: {difficulty!r}")
+
+        chosen_pattern = self._rng.choice(candidates)
+        self._selected_pattern = [list(wave) for wave in chosen_pattern]
+        self._difficulty = difficulty
+        self._wave_index = 1
+        self._total_waves = len(self._selected_pattern)
+        self._phase = GamePhase.PLAYER_TURN
+
+        initial_mp = min(
+            PLAYER_MAX_MP,
+            PLAYER_INITIAL_MP + PLAYER_TURN_START_MP_RECOVERY,
+        )
+        self._player = PlayerState(
+            hp=PLAYER_INITIAL_HP,
+            max_hp=PLAYER_MAX_HP,
+            mp=initial_mp,
+            max_mp=PLAYER_MAX_MP,
+            atk=PLAYER_BASE_ATK,
+            def_=PLAYER_BASE_DEF,
+            spd=PLAYER_BASE_SPD,
+            statuses=[],
+            is_charged=False,
+        )
+        self._enemies = self._spawn_wave(self._selected_pattern[0], wave_index=1)
+        alive_indices = self._alive_enemy_indices()
+        self._selected_target_index = alive_indices[0] if alive_indices else 0
+        self._dodge_prompt = None
+        self._logs = [f"Wave 1/{self._total_waves} 開始！"]
+        self._sound_events = []
+        self._started = True
+        return self.get_snapshot()
+
+    def select_target_relative(self, delta: int) -> BattleSnapshot:
+        """Move target selection by delta across alive enemies only."""
+        self._require_started()
+        if not _is_int(delta):
+            self._sound_events = []
+            return self.get_snapshot()
+
+        alive_indices = self._alive_enemy_indices()
+        if not alive_indices:
+            self._sound_events = []
+            return self.get_snapshot()
+
+        prev_index = self._selected_target_index
+        if prev_index in alive_indices:
+            pos = alive_indices.index(prev_index)
+            new_pos = (pos + delta) % len(alive_indices)
+            self._selected_target_index = alive_indices[new_pos]
+        elif delta > 0:
+            next_pos = next(
+                (i for i, idx in enumerate(alive_indices) if idx > prev_index),
+                0,
+            )
+            new_pos = (next_pos + delta - 1) % len(alive_indices)
+            self._selected_target_index = alive_indices[new_pos]
+        elif delta < 0:
+            prev_positions = [
+                i for i, idx in enumerate(alive_indices) if idx < prev_index
+            ]
+            start_pos = prev_positions[-1] if prev_positions else len(alive_indices) - 1
+            new_pos = (start_pos + delta + 1) % len(alive_indices)
+            self._selected_target_index = alive_indices[new_pos]
+        else:
+            self._selected_target_index = alive_indices[0]
+
+        self._sound_events = ["select"] if self._selected_target_index != prev_index else []
+        return self.get_snapshot()
+
+    def select_target_index(self, index: int) -> BattleSnapshot:
+        """Select an enemy by 0-based index if and only if that enemy is alive."""
+        self._require_started()
+        if (
+            _is_int(index)
+            and 0 <= index < len(self._enemies)
+            and self._is_enemy_alive(self._enemies[index])
+        ):
+            prev_index = self._selected_target_index
+            self._selected_target_index = index
+            self._sound_events = ["select"] if index != prev_index else []
+        else:
+            self._sound_events = []
+        return self.get_snapshot()
+
+    def get_snapshot(self) -> BattleSnapshot:
+        """Return a defensive copy of the current BattleSnapshot."""
+        self._require_started()
+        return BattleSnapshot(
+            difficulty=self._difficulty,
+            wave_index=self._wave_index,
+            total_waves=self._total_waves,
+            phase=self._phase,
+            player=copy.deepcopy(self._player),
+            enemies=copy.deepcopy(self._enemies),
+            selected_target_index=self._selected_target_index,
+            dodge_prompt=copy.deepcopy(self._dodge_prompt),
+            logs=list(self._logs),
+            sound_events=list(self._sound_events),
+        )
