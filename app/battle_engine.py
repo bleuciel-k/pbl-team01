@@ -1,15 +1,18 @@
-"""Battle data loading, asset validation, and battle engine module (DES-005, DES-006)."""
+"""Battle data loading, asset validation, and battle engine module (DES-005, DES-006, DES-007)."""
 
 from __future__ import annotations
 
 import copy
 import json
+import math
 import random
 from pathlib import Path
 from typing import Any
 
 from app.models import (
+    SKILL_POSE_MAP,
     AssetLoadError,
+    BattleActionResult,
     BattleSnapshot,
     Difficulty,
     DodgePrompt,
@@ -17,6 +20,9 @@ from app.models import (
     GamePhase,
     PlayerState,
     PoseId,
+    SkillId,
+    StatusEffect,
+    StatusType,
 )
 
 REQUIRED_SE_FILES: tuple[str, ...] = (
@@ -289,9 +295,60 @@ PLAYER_BASE_ATK = 15
 PLAYER_BASE_DEF = 5
 PLAYER_BASE_SPD = 20
 
+MAX_DAMAGE = 99
+CRITICAL_MULTIPLIER = 3.0
+MAGIC_SHOT_CRIT_RATE = 0.10
+PLAYER_CHARGE_MULTIPLIER = 1.8
+STATUS_UP_MULTIPLIER = 1.5
+STATUS_DOWN_MULTIPLIER = 0.7
+POISON_MAX_HP_RATIO = 0.15
+LOVE_AND_PEACE_HEAL_AMOUNT = 15
+GUARD_FORM_TURNS = 2
+CHARGE_POWER_MP_RECOVERY = 10
+DEMON_KING_MONSTER_ID = "demon_king_17"
+
+_PLAYER_SKILL_SPECS: dict[SkillId, dict[str, Any]] = {
+    SkillId.ITTO_RYODAN: {
+        "name": "一刀両断",
+        "mp_cost": 0,
+        "power_rate": 1.0,
+        "acc": 0.9,
+    },
+    SkillId.SEIKEN_ZUKI: {
+        "name": "正拳突き",
+        "mp_cost": 0,
+        "power_rate": 1.4,
+        "acc": 0.5,
+    },
+    SkillId.MAGIC_SHOT: {
+        "name": "マジックショット",
+        "mp_cost": 15,
+        "power_rate": 0.8,
+        "acc": 0.9,
+    },
+    SkillId.LOVE_AND_PEACE: {
+        "name": "ラブアンドピース",
+        "mp_cost": 30,
+    },
+    SkillId.GUARD_FORM: {
+        "name": "ガードフォーム",
+        "mp_cost": 10,
+    },
+    SkillId.CHARGE_POWER: {
+        "name": "力だめ",
+        "mp_cost": 0,
+    },
+    SkillId.HERO_SMASH: {
+        "name": "必殺技 ヒーロースマッシュ",
+        "mp_cost": 90,
+        "main_power_rate": 3.0,
+        "splash_power_rate": 0.7,
+    },
+}
+
 
 class BattleEngine:
-    """Manages battle initialization, difficulty selection, and target control (DES-006)."""
+    """Manages battle initialization, target control, and player turn actions (DES-006, DES-007)."""
 
     def __init__(
         self,
@@ -462,4 +519,340 @@ class BattleEngine:
             dodge_prompt=copy.deepcopy(self._dodge_prompt),
             logs=list(self._logs),
             sound_events=list(self._sound_events),
+        )
+
+    @staticmethod
+    def calculate_damage(
+        power: float,
+        target_def: float,
+        is_critical: bool = False,
+    ) -> int:
+        """Calculate damage using min(99, floor(a^2 / (a + DEF))) with 3x power on critical."""
+        a = float(power) * (CRITICAL_MULTIPLIER if is_critical else 1.0)
+        if a <= 0.0:
+            return 0
+        effective_def = max(0.0, float(target_def))
+        denom = a + effective_def
+        if denom <= 0.0:
+            return 0
+        raw_damage = math.floor((a * a) / denom)
+        return min(MAX_DAMAGE, max(0, raw_damage))
+
+    @staticmethod
+    def calculate_hit_rate(
+        acc: float,
+        attacker_spd: float,
+        target_spd: float,
+    ) -> float:
+        """Calculate player attack hit rate min(1.0, ACC * SPD / (SPD + EnemySPD))."""
+        if acc <= 0.0 or attacker_spd <= 0.0:
+            return 0.0
+        effective_target_spd = max(0.0, float(target_spd))
+        denom = float(attacker_spd) + effective_target_spd
+        if denom <= 0.0:
+            return 0.0
+        rate = float(acc) * float(attacker_spd) / denom
+        return min(1.0, max(0.0, rate))
+
+    @staticmethod
+    def _effective_stat(
+        base: int,
+        statuses: list[StatusEffect],
+        up_type: StatusType,
+        down_type: StatusType,
+    ) -> float:
+        value = float(base)
+        for status in statuses:
+            if status.status_type == up_type:
+                value *= STATUS_UP_MULTIPLIER
+            elif status.status_type == down_type:
+                value *= STATUS_DOWN_MULTIPLIER
+        return value
+
+    def _resolve_target_index(self) -> int | None:
+        alive_indices = self._alive_enemy_indices()
+        if not alive_indices:
+            return None
+        if self._selected_target_index in alive_indices:
+            return self._selected_target_index
+        self._selected_target_index = alive_indices[0]
+        return self._selected_target_index
+
+    def _sync_target_to_alive(self) -> None:
+        alive_indices = self._alive_enemy_indices()
+        if alive_indices and self._selected_target_index not in alive_indices:
+            self._selected_target_index = alive_indices[0]
+
+    def _apply_damage_to_enemy(
+        self,
+        enemy: EnemyState,
+        damage: int,
+        logs: list[str],
+        *,
+        is_critical: bool = False,
+    ) -> None:
+        crit_prefix = "クリティカル！ " if is_critical else ""
+        if (
+            enemy.monster_id == DEMON_KING_MONSTER_ID
+            and not enemy.endure_used
+            and enemy.hp > 1
+            and enemy.hp - damage <= 0
+        ):
+            enemy.hp = 1
+            enemy.endure_used = True
+            enemy.alive = True
+            logs.append(f"{crit_prefix}{enemy.name}に{damage}のダメージ！")
+            logs.append(f"{enemy.name}はHP1で耐えた！")
+            return
+
+        enemy.hp = max(0, enemy.hp - damage)
+        logs.append(f"{crit_prefix}{enemy.name}に{damage}のダメージ！")
+        if enemy.hp == 0:
+            enemy.alive = False
+            logs.append(f"{enemy.name}を倒した！")
+
+    def _apply_player_poison_damage(
+        self,
+        logs: list[str],
+        sound_events: list[str],
+    ) -> None:
+        has_poison = any(
+            s.status_type == StatusType.POISON for s in self._player.statuses
+        )
+        if not has_poison:
+            return
+        poison_damage = max(1, math.floor(self._player.max_hp * POISON_MAX_HP_RATIO))
+        self._player.hp = max(0, self._player.hp - poison_damage)
+        logs.append(f"主人公は毒により{poison_damage}のダメージを受けた！")
+        sound_events.append("damage")
+
+    def execute_player_pose(self, pose_id: PoseId) -> BattleActionResult:
+        """Execute a confirmed player hand pose during PLAYER_TURN (DES-007)."""
+        self._require_started()
+
+        if self._phase != GamePhase.PLAYER_TURN:
+            self._sound_events = []
+            return BattleActionResult(
+                accepted=False,
+                reason="invalid_phase",
+                logs=[],
+                sound_events=[],
+                snapshot=self.get_snapshot(),
+            )
+
+        if not isinstance(pose_id, PoseId) or pose_id not in SKILL_POSE_MAP:
+            self._sound_events = []
+            return BattleActionResult(
+                accepted=False,
+                reason="not_skill_pose",
+                logs=[],
+                sound_events=[],
+                snapshot=self.get_snapshot(),
+            )
+
+        skill_id = SKILL_POSE_MAP[pose_id]
+        spec = _PLAYER_SKILL_SPECS[skill_id]
+        mp_cost = int(spec["mp_cost"])
+
+        if self._player.mp < mp_cost:
+            msg = f"MPが足りません（{spec['name']}にはMP {mp_cost} が必要です）。"
+            self._logs.append(msg)
+            self._sound_events = []
+            return BattleActionResult(
+                accepted=False,
+                reason="insufficient_mp",
+                logs=[msg],
+                sound_events=[],
+                snapshot=self.get_snapshot(),
+            )
+
+        self._player.mp -= mp_cost
+        action_logs: list[str] = [f"主人公の{spec['name']}！"]
+        sound_events: list[str] = []
+
+        if skill_id in (
+            SkillId.ITTO_RYODAN,
+            SkillId.SEIKEN_ZUKI,
+            SkillId.MAGIC_SHOT,
+            SkillId.HERO_SMASH,
+        ):
+            charge_mult = (
+                PLAYER_CHARGE_MULTIPLIER if self._player.is_charged else 1.0
+            )
+            self._player.is_charged = False
+
+            player_atk = self._effective_stat(
+                self._player.atk,
+                self._player.statuses,
+                StatusType.ATK_UP,
+                StatusType.ATK_DOWN,
+            )
+            player_spd = self._effective_stat(
+                self._player.spd,
+                self._player.statuses,
+                StatusType.SPD_UP,
+                StatusType.SPD_DOWN,
+            )
+
+            if skill_id in (SkillId.ITTO_RYODAN, SkillId.SEIKEN_ZUKI):
+                sound_events.append("attack")
+                target_idx = self._resolve_target_index()
+                if target_idx is not None:
+                    target = self._enemies[target_idx]
+                    enemy_spd = self._effective_stat(
+                        target.spd,
+                        target.statuses,
+                        StatusType.SPD_UP,
+                        StatusType.SPD_DOWN,
+                    )
+                    hit_rate = self.calculate_hit_rate(
+                        float(spec["acc"]), player_spd, enemy_spd
+                    )
+                    if self._rng.random() < hit_rate:
+                        enemy_def = self._effective_stat(
+                            target.def_,
+                            target.statuses,
+                            StatusType.DEF_UP,
+                            StatusType.DEF_DOWN,
+                        )
+                        power = player_atk * float(spec["power_rate"]) * charge_mult
+                        damage = self.calculate_damage(power, enemy_def)
+                        self._apply_damage_to_enemy(target, damage, action_logs)
+                    else:
+                        action_logs.append(f"{target.name}への攻撃は外れた！")
+
+            elif skill_id == SkillId.MAGIC_SHOT:
+                sound_events.append("skill")
+                for idx in self._alive_enemy_indices():
+                    target = self._enemies[idx]
+                    enemy_spd = self._effective_stat(
+                        target.spd,
+                        target.statuses,
+                        StatusType.SPD_UP,
+                        StatusType.SPD_DOWN,
+                    )
+                    hit_rate = self.calculate_hit_rate(
+                        float(spec["acc"]), player_spd, enemy_spd
+                    )
+                    if self._rng.random() < hit_rate:
+                        is_critical = self._rng.random() < MAGIC_SHOT_CRIT_RATE
+                        enemy_def = self._effective_stat(
+                            target.def_,
+                            target.statuses,
+                            StatusType.DEF_UP,
+                            StatusType.DEF_DOWN,
+                        )
+                        power = player_atk * float(spec["power_rate"]) * charge_mult
+                        damage = self.calculate_damage(
+                            power, enemy_def, is_critical=is_critical
+                        )
+                        self._apply_damage_to_enemy(
+                            target, damage, action_logs, is_critical=is_critical
+                        )
+                    else:
+                        action_logs.append(f"{target.name}への攻撃は外れた！")
+
+            elif skill_id == SkillId.HERO_SMASH:
+                sound_events.append("skill")
+                main_idx = self._resolve_target_index()
+                for idx in self._alive_enemy_indices():
+                    target = self._enemies[idx]
+                    enemy_def = self._effective_stat(
+                        target.def_,
+                        target.statuses,
+                        StatusType.DEF_UP,
+                        StatusType.DEF_DOWN,
+                    )
+                    rate = (
+                        float(spec["main_power_rate"])
+                        if idx == main_idx
+                        else float(spec["splash_power_rate"])
+                    )
+                    power = player_atk * rate * charge_mult
+                    damage = self.calculate_damage(power, enemy_def)
+                    self._apply_damage_to_enemy(target, damage, action_logs)
+
+        elif skill_id == SkillId.LOVE_AND_PEACE:
+            sound_events.append("heal")
+            prev_hp = self._player.hp
+            self._player.hp = min(
+                self._player.max_hp, self._player.hp + LOVE_AND_PEACE_HEAL_AMOUNT
+            )
+            healed = self._player.hp - prev_hp
+            had_poison = any(
+                s.status_type == StatusType.POISON for s in self._player.statuses
+            )
+            self._player.statuses = [
+                s for s in self._player.statuses if s.status_type != StatusType.POISON
+            ]
+            if had_poison:
+                action_logs.append(f"HPが{healed}回復し、毒が解除された！")
+            else:
+                action_logs.append(f"HPが{healed}回復した！")
+
+        elif skill_id == SkillId.GUARD_FORM:
+            sound_events.append("buff")
+            self._player.statuses.append(
+                StatusEffect(
+                    status_type=StatusType.DEF_UP,
+                    remaining_turns=GUARD_FORM_TURNS,
+                )
+            )
+            action_logs.append(
+                f"主人公に{GUARD_FORM_TURNS}ターンの間DEFアップを付与した！"
+            )
+
+        elif skill_id == SkillId.CHARGE_POWER:
+            sound_events.append("buff")
+            self._player.is_charged = True
+            prev_mp = self._player.mp
+            self._player.mp = min(
+                self._player.max_mp, self._player.mp + CHARGE_POWER_MP_RECOVERY
+            )
+            recovered = self._player.mp - prev_mp
+            action_logs.append(
+                f"力をためた！ 次の攻撃威力が1.8倍になり、MPが{recovered}回復した！"
+            )
+
+        self._sync_target_to_alive()
+        self._apply_player_poison_damage(action_logs, sound_events)
+
+        if self._player.hp <= 0:
+            self._phase = GamePhase.LOSE
+            self._dodge_prompt = None
+            action_logs.append("主人公は倒れてしまった……敗北。")
+            sound_events.append("defeat")
+        elif not self._alive_enemy_indices():
+            if self._wave_index < self._total_waves:
+                self._wave_index += 1
+                self._enemies = self._spawn_wave(
+                    self._selected_pattern[self._wave_index - 1],
+                    wave_index=self._wave_index,
+                )
+                alive_indices = self._alive_enemy_indices()
+                self._selected_target_index = alive_indices[0] if alive_indices else 0
+                self._player.mp = min(
+                    self._player.max_mp,
+                    self._player.mp + PLAYER_TURN_START_MP_RECOVERY,
+                )
+                self._phase = GamePhase.PLAYER_TURN
+                self._dodge_prompt = None
+                action_logs.append(f"Wave {self._wave_index}/{self._total_waves} 開始！")
+            else:
+                self._phase = GamePhase.WIN
+                self._dodge_prompt = None
+                action_logs.append("すべての敵を倒した！ 勝利！")
+                sound_events.append("victory")
+        else:
+            self._phase = GamePhase.ENEMY_TURN_PREPARE
+            self._dodge_prompt = None
+
+        self._logs.extend(action_logs)
+        self._sound_events = list(sound_events)
+        return BattleActionResult(
+            accepted=True,
+            reason="ok",
+            logs=list(action_logs),
+            sound_events=list(sound_events),
+            snapshot=self.get_snapshot(),
         )

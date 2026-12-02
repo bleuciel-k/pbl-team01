@@ -1,11 +1,12 @@
-"""Tests for BattleDataLoader and BattleEngine in app.battle_engine (DES-005 / T-007, DES-006 / T-008).
+"""Tests for BattleDataLoader and BattleEngine in app.battle_engine (DES-005 / T-007, DES-006 / T-008, DES-007 / T-009).
 
-Covers REQ-001, REQ-002, REQ-004, REQ-005, REQ-008, NFR-003.
+Covers REQ-001, REQ-002, REQ-004, REQ-005, REQ-008, REQ-009, NFR-003.
 """
 
 from __future__ import annotations
 
 import json
+import math
 import random
 import shutil
 import tempfile
@@ -13,7 +14,15 @@ import unittest
 from pathlib import Path
 
 from app.battle_engine import BattleDataLoader, BattleEngine
-from app.models import AssetLoadError, Difficulty, GamePhase, PoseId
+from app.models import (
+    AssetLoadError,
+    BattleActionResult,
+    Difficulty,
+    GamePhase,
+    PoseId,
+    StatusEffect,
+    StatusType,
+)
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 REPO_DATA_DIR = REPO_ROOT / "data"
@@ -565,6 +574,476 @@ class TestBattleEngineInitAndTarget(unittest.TestCase):
                 )
 
         self.assertEqual(engine.get_snapshot().selected_target_index, 2)
+
+
+class _SequenceRandom(random.Random):
+    """Deterministic Random subclass returning predefined values from random()."""
+
+    def __init__(self, values: list[float], default: float = 0.0) -> None:
+        super().__init__(0)
+        self._values = list(values)
+        self._default = default
+
+    def random(self) -> float:
+        if self._values:
+            return self._values.pop(0)
+        return self._default
+
+    def choice(self, seq):  # type: ignore[override]
+        return seq[0]
+
+
+class TestBattleEnginePlayerSkills(unittest.TestCase):
+    """Unit tests for BattleEngine player turn actions and formulas (DES-007 / T-009)."""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        loader = BattleDataLoader(REPO_DATA_DIR)
+        cls.monsters = loader.load_monsters()
+
+    def _make_engine(
+        self,
+        waves: list[list[str]],
+        rng: random.Random | None = None,
+    ) -> BattleEngine:
+        patterns = {
+            Difficulty.EASY: [waves],
+            Difficulty.NORMAL: [waves],
+            Difficulty.HARD: [waves],
+        }
+        return BattleEngine(
+            self.monsters,
+            patterns,
+            rng=rng if rng is not None else _SequenceRandom([], default=0.0),
+        )
+
+    def test_REQ_005_calculate_damage_formula_critical_cap_and_edge_cases(self) -> None:
+        """REQ-005: calculate_damage() computes min(99, floor(a^2 / (a + DEF))) with 3x crit."""
+        engine = self._make_engine([["slime_01"], ["slime_01"], ["slime_01"]])
+
+        # Normal damage cases
+        self.assertEqual(engine.calculate_damage(15, 0), 15)
+        self.assertEqual(engine.calculate_damage(15, 3), 12)  # floor(225 / 18) = 12
+        self.assertEqual(engine.calculate_damage(21, 2), 19)  # floor(441 / 23) = 19
+
+        # Critical triples power a -> 3a
+        self.assertEqual(
+            engine.calculate_damage(12, 3, is_critical=True),
+            33,  # a=36, floor(1296 / 39) = 33
+        )
+
+        # Max damage is capped at 99
+        self.assertEqual(engine.calculate_damage(150, 0), 99)
+        self.assertEqual(engine.calculate_damage(50, 5, is_critical=True), 99)
+
+        # Zero or negative power returns 0 without division-by-zero
+        self.assertEqual(engine.calculate_damage(0, 0), 0)
+        self.assertEqual(engine.calculate_damage(0, 10), 0)
+        self.assertEqual(engine.calculate_damage(-5, 5), 0)
+
+    def test_REQ_005_calculate_hit_rate_formula_cap_and_edge_cases(self) -> None:
+        """REQ-005: calculate_hit_rate() computes min(1.0, ACC * SPD / (SPD + EnemySPD))."""
+        engine = self._make_engine([["slime_01"], ["slime_01"], ["slime_01"]])
+
+        self.assertAlmostEqual(
+            engine.calculate_hit_rate(0.9, 20, 1),
+            0.9 * 20 / 21,
+            places=6,
+        )
+        # Enemy SPD == 0 (e.g. Golem): HitRate == ACC
+        self.assertAlmostEqual(
+            engine.calculate_hit_rate(0.5, 20, 0),
+            0.5,
+            places=6,
+        )
+        # Capped at 1.0
+        self.assertEqual(engine.calculate_hit_rate(1.5, 20, 0), 1.0)
+        # Zero attacker or zero total SPD avoids ZeroDivisionError
+        self.assertEqual(engine.calculate_hit_rate(0.9, 0, 0), 0.0)
+        self.assertEqual(engine.calculate_hit_rate(0.9, 0, 10), 0.0)
+        self.assertEqual(engine.calculate_hit_rate(0.0, 20, 5), 0.0)
+
+    def test_REQ_005_REQ_008_itto_ryodan_single_target_hit_miss_and_status_modifiers(
+        self,
+    ) -> None:
+        """REQ-005, REQ-008: Itto Ryodan (PEACE) attacks selected target with 100% ATK, ACC 0.9, MP 0."""
+        # Hit case targeting index 1 (mummy_03: HP 27, DEF 2, SPD 2)
+        engine = self._make_engine(
+            [["slime_01", "mummy_03"], ["slime_01"], ["slime_01"]],
+            rng=_SequenceRandom([0.1]),
+        )
+        engine.start_battle(Difficulty.NORMAL)
+        engine.select_target_index(1)
+
+        result = engine.execute_player_pose(PoseId.PEACE)
+        self.assertIsInstance(result, BattleActionResult)
+        self.assertTrue(result.accepted)
+        self.assertEqual(result.snapshot.player.mp, 10)  # MP cost 0
+        self.assertEqual(result.snapshot.enemies[0].hp, 10)  # Untargeted enemy untouched
+        self.assertEqual(result.snapshot.enemies[1].hp, 27 - 13)  # floor(15^2 / (15 + 2)) = 13
+        self.assertEqual(result.snapshot.phase, GamePhase.ENEMY_TURN_PREPARE)
+        self.assertIn("attack", result.sound_events)
+        self.assertTrue(len(result.logs) > 0)
+
+        # Miss case (random roll >= hit_rate 0.9 * 20 / 22 = 0.818...)
+        miss_engine = self._make_engine(
+            [["mummy_03"], ["slime_01"], ["slime_01"]],
+            rng=_SequenceRandom([0.95]),
+        )
+        miss_engine.start_battle(Difficulty.NORMAL)
+        miss_result = miss_engine.execute_player_pose(PoseId.PEACE)
+        self.assertTrue(miss_result.accepted)
+        self.assertEqual(miss_result.snapshot.enemies[0].hp, 27)
+        self.assertEqual(miss_result.snapshot.phase, GamePhase.ENEMY_TURN_PREPARE)
+
+        # Status modifiers (player ATK_UP 1.5x, enemy DEF_UP 1.5x)
+        mod_engine = self._make_engine(
+            [["ghost_knight_05"], ["slime_01"], ["slime_01"]],
+            rng=_SequenceRandom([0.0]),
+        )
+        mod_engine.start_battle(Difficulty.NORMAL)
+        mod_engine._player.statuses.append(StatusEffect(StatusType.ATK_UP, 2))
+        mod_engine._enemies[0].statuses.append(StatusEffect(StatusType.DEF_UP, 2))
+        mod_result = mod_engine.execute_player_pose(PoseId.PEACE)
+        expected_a = 15 * 1.5  # 22.5
+        expected_def = 10 * 1.5  # 15.0
+        expected_dmg = math.floor((expected_a ** 2) / (expected_a + expected_def))
+        self.assertEqual(mod_result.snapshot.enemies[0].hp, 50 - expected_dmg)
+
+    def test_REQ_005_seiken_zuki_single_target_hit_and_miss(self) -> None:
+        """REQ-005: Seiken Zuki (PUNCH) deals 140% ATK with ACC 0.5 and 0 MP."""
+        # Hit (hit_rate = 0.5 * 20 / 22 = 0.4545..., roll 0.4 < 0.4545)
+        engine = self._make_engine(
+            [["mummy_03"], ["slime_01"], ["slime_01"]],
+            rng=_SequenceRandom([0.4]),
+        )
+        engine.start_battle(Difficulty.NORMAL)
+        result = engine.execute_player_pose(PoseId.PUNCH)
+
+        self.assertTrue(result.accepted)
+        self.assertEqual(result.snapshot.player.mp, 10)
+        self.assertEqual(result.snapshot.enemies[0].hp, 27 - 19)  # floor(21^2 / 23) = 19
+        self.assertEqual(result.snapshot.phase, GamePhase.ENEMY_TURN_PREPARE)
+        self.assertIn("attack", result.sound_events)
+
+        # Miss (roll 0.5 >= 0.4545)
+        miss_engine = self._make_engine(
+            [["mummy_03"], ["slime_01"], ["slime_01"]],
+            rng=_SequenceRandom([0.5]),
+        )
+        miss_engine.start_battle(Difficulty.NORMAL)
+        miss_result = miss_engine.execute_player_pose(PoseId.PUNCH)
+        self.assertTrue(miss_result.accepted)
+        self.assertEqual(miss_result.snapshot.enemies[0].hp, 27)
+        self.assertEqual(miss_result.snapshot.phase, GamePhase.ENEMY_TURN_PREPARE)
+
+    def test_REQ_005_magic_shot_aoe_mp_cost_and_critical_10_percent(self) -> None:
+        """REQ-005: Magic Shot (GUN) costs 15 MP, hits all alive enemies at 80% ATK with 10% crit (3x)."""
+        # Two alive enemies + one already dead enemy (middle):
+        # Enemy 0 (mummy_03: HP 27, DEF 2): hit roll 0.1, crit roll 0.05 (< 0.10 -> crit 3x -> dmg 34 -> HP 0)
+        # Enemy 1 (slime_01): already dead -> skipped
+        # Enemy 2 (zombie_04: HP 40, DEF 5): hit roll 0.1, crit roll 0.50 (>= 0.10 -> normal -> dmg 8 -> HP 32)
+        engine = self._make_engine(
+            [["mummy_03", "slime_01", "zombie_04"], ["slime_01"], ["slime_01"]],
+            rng=_SequenceRandom([0.1, 0.05, 0.1, 0.50]),
+        )
+        engine.start_battle(Difficulty.NORMAL)
+        engine._player.mp = 20
+        engine._enemies[1].hp = 0
+        engine._enemies[1].alive = False
+
+        result = engine.execute_player_pose(PoseId.GUN)
+        self.assertTrue(result.accepted)
+        self.assertEqual(result.snapshot.player.mp, 5)  # 20 - 15
+        self.assertEqual(result.snapshot.enemies[0].hp, 0)
+        self.assertFalse(result.snapshot.enemies[0].alive)
+        self.assertEqual(result.snapshot.enemies[1].hp, 0)
+        self.assertEqual(result.snapshot.enemies[2].hp, 40 - 8)
+        self.assertTrue(result.snapshot.enemies[2].alive)
+        # Selected target was dead enemy 0, so it must shift to remaining alive enemy 2
+        self.assertEqual(result.snapshot.selected_target_index, 2)
+        self.assertEqual(result.snapshot.phase, GamePhase.ENEMY_TURN_PREPARE)
+        self.assertIn("skill", result.sound_events)
+
+    def test_REQ_005_love_and_peace_heals_15_caps_at_max_and_cures_poison(self) -> None:
+        """REQ-005: Love and Peace (HEART) costs 30 MP, heals +15 HP (capped), cures POISON, preserves charge."""
+        engine = self._make_engine([["mummy_03"], ["slime_01"], ["slime_01"]])
+        engine.start_battle(Difficulty.NORMAL)
+        engine._player.hp = 10
+        engine._player.mp = 35
+        engine._player.is_charged = True
+        engine._player.statuses = [
+            StatusEffect(StatusType.POISON, 3),
+            StatusEffect(StatusType.DEF_UP, 2),
+        ]
+
+        result = engine.execute_player_pose(PoseId.HEART)
+        self.assertTrue(result.accepted)
+        self.assertEqual(result.snapshot.player.mp, 5)  # 35 - 30
+        # Poison cured before end-of-turn poison check -> HP stays 10 + 15 = 25
+        self.assertEqual(result.snapshot.player.hp, 25)
+        self.assertEqual(
+            [s.status_type for s in result.snapshot.player.statuses],
+            [StatusType.DEF_UP],
+        )
+        # Non-attack skill must not consume charge flag
+        self.assertTrue(result.snapshot.player.is_charged)
+        self.assertEqual(result.snapshot.phase, GamePhase.ENEMY_TURN_PREPARE)
+        self.assertIn("heal", result.sound_events)
+
+        # Healing caps at max_hp (30)
+        engine._phase = GamePhase.PLAYER_TURN
+        engine._player.mp = 30
+        result2 = engine.execute_player_pose(PoseId.HEART)
+        self.assertTrue(result2.accepted)
+        self.assertEqual(result2.snapshot.player.hp, 30)
+
+    def test_REQ_005_guard_form_applies_def_up_2_turns_and_stacks(self) -> None:
+        """REQ-005: Guard Form (GUARD) costs 10 MP, applies DEF_UP (2 turns), does not consume charge."""
+        engine = self._make_engine([["mummy_03"], ["slime_01"], ["slime_01"]])
+        engine.start_battle(Difficulty.NORMAL)
+        engine._player.is_charged = True
+
+        result = engine.execute_player_pose(PoseId.GUARD)
+        self.assertTrue(result.accepted)
+        self.assertEqual(result.snapshot.player.mp, 0)  # 10 - 10
+        self.assertEqual(
+            result.snapshot.player.statuses,
+            [StatusEffect(StatusType.DEF_UP, 2)],
+        )
+        self.assertTrue(result.snapshot.player.is_charged)
+        self.assertEqual(result.snapshot.phase, GamePhase.ENEMY_TURN_PREPARE)
+        self.assertIn("buff", result.sound_events)
+
+        # Second Guard Form stacks DEF_UP
+        engine._phase = GamePhase.PLAYER_TURN
+        engine._player.mp = 10
+        result2 = engine.execute_player_pose(PoseId.GUARD)
+        self.assertTrue(result2.accepted)
+        self.assertEqual(len(result2.snapshot.player.statuses), 2)
+        self.assertTrue(
+            all(
+                s == StatusEffect(StatusType.DEF_UP, 2)
+                for s in result2.snapshot.player.statuses
+            )
+        )
+
+    def test_REQ_005_charge_power_boosts_next_attack_1_8x_and_recovers_mp(self) -> None:
+        """REQ-005: Charge Power (PHONE) sets is_charged, adds +10 MP (cap 100), and boosts next attack 1.8x."""
+        engine = self._make_engine(
+            [["zombie_04"], ["slime_01"], ["slime_01"]],
+            rng=_SequenceRandom([0.0]),
+        )
+        engine.start_battle(Difficulty.NORMAL)
+        engine._player.mp = 95
+
+        charge_result = engine.execute_player_pose(PoseId.PHONE)
+        self.assertTrue(charge_result.accepted)
+        self.assertTrue(charge_result.snapshot.player.is_charged)
+        self.assertEqual(charge_result.snapshot.player.mp, 100)  # 95 + 10 capped at 100
+        self.assertEqual(charge_result.snapshot.phase, GamePhase.ENEMY_TURN_PREPARE)
+        self.assertIn("buff", charge_result.sound_events)
+
+        # Next attack (Seiken Zuki: 140% * 1.8 = 252% of 15 = 37.8 vs zombie DEF 5 -> floor(37.8^2 / 42.8) = 33)
+        engine._phase = GamePhase.PLAYER_TURN
+        attack_result = engine.execute_player_pose(PoseId.PUNCH)
+        self.assertTrue(attack_result.accepted)
+        self.assertFalse(attack_result.snapshot.player.is_charged)
+        self.assertEqual(attack_result.snapshot.enemies[0].hp, 40 - 33)
+
+    def test_REQ_005_hero_smash_guaranteed_hit_main_300_and_splash_70(self) -> None:
+        """REQ-005: Hero Smash (SMASH) costs 90 MP, always hits, deals 300% to target and 70% to others."""
+        # Even with rng returning 0.9999 and player SPD_DOWN, Hero Smash must 100% hit
+        engine = self._make_engine(
+            [["zombie_04", "goblin_09"], ["slime_01"], ["slime_01"]],
+            rng=_SequenceRandom([0.9999, 0.9999]),
+        )
+        engine.start_battle(Difficulty.NORMAL)
+        engine._player.mp = 90
+        engine._player.statuses.append(StatusEffect(StatusType.SPD_DOWN, 3))
+        engine.select_target_index(1)  # Target goblin_09 (HP 60, DEF 10, SPD 25)
+
+        result = engine.execute_player_pose(PoseId.SMASH)
+        self.assertTrue(result.accepted)
+        self.assertEqual(result.snapshot.player.mp, 0)
+        # Main target goblin_09: a=45, DEF=10 -> floor(2025 / 55) = 36 -> HP 24
+        self.assertEqual(result.snapshot.enemies[1].hp, 60 - 36)
+        # Other enemy zombie_04: a=10.5, DEF=5 -> floor(110.25 / 15.5) = 7 -> HP 33
+        self.assertEqual(result.snapshot.enemies[0].hp, 40 - 7)
+        self.assertEqual(result.snapshot.phase, GamePhase.ENEMY_TURN_PREPARE)
+        self.assertIn("skill", result.sound_events)
+
+    def test_REQ_005_insufficient_mp_rejects_without_consuming_turn(self) -> None:
+        """REQ-005: Skills with insufficient MP return accepted=False, notify dialog, and keep PLAYER_TURN (AC-005-4)."""
+        cases = (
+            (PoseId.GUN, 14),
+            (PoseId.HEART, 29),
+            (PoseId.GUARD, 9),
+            (PoseId.SMASH, 89),
+        )
+        for pose, mp in cases:
+            with self.subTest(pose=pose.value, mp=mp):
+                engine = self._make_engine([["mummy_03"], ["slime_01"], ["slime_01"]])
+                engine.start_battle(Difficulty.NORMAL)
+                engine._player.mp = mp
+                engine._player.statuses.append(StatusEffect(StatusType.POISON, 2))
+
+                result = engine.execute_player_pose(pose)
+                self.assertFalse(result.accepted)
+                self.assertEqual(result.snapshot.phase, GamePhase.PLAYER_TURN)
+                self.assertEqual(result.snapshot.player.mp, mp)
+                # Turn not consumed -> no poison damage taken
+                self.assertEqual(result.snapshot.player.hp, 30)
+                self.assertEqual(result.sound_events, [])
+                self.assertTrue(
+                    any("MP" in line for line in result.logs),
+                    f"Expected MP shortage message in logs, got {result.logs}",
+                )
+
+    def test_REQ_005_dodge_only_poses_rejected_without_consuming_turn(self) -> None:
+        """REQ-005: Dodge-only poses (GOOD, OK, POINT) are rejected and keep PLAYER_TURN (AC-005-5)."""
+        for pose in (PoseId.GOOD, PoseId.OK, PoseId.POINT):
+            with self.subTest(pose=pose.value):
+                engine = self._make_engine([["mummy_03"], ["slime_01"], ["slime_01"]])
+                engine.start_battle(Difficulty.NORMAL)
+                engine._player.statuses.append(StatusEffect(StatusType.POISON, 2))
+
+                result = engine.execute_player_pose(pose)
+                self.assertFalse(result.accepted)
+                self.assertEqual(result.snapshot.phase, GamePhase.PLAYER_TURN)
+                self.assertEqual(result.snapshot.player.hp, 30)
+                self.assertEqual(result.snapshot.player.mp, 10)
+                self.assertEqual(result.snapshot.enemies[0].hp, 27)
+                self.assertEqual(result.sound_events, [])
+
+    def test_REQ_005_REQ_009_player_poison_damage_and_defeat_after_action(self) -> None:
+        """REQ-005, REQ-009: Poison deals 15% max HP after player action and triggers LOSE when HP <= 0 (AC-009-1)."""
+        # Non-lethal poison damage: HP 30 -> 26 (floor(30 * 0.15) = 4)
+        engine = self._make_engine(
+            [["mummy_03"], ["slime_01"], ["slime_01"]],
+            rng=_SequenceRandom([0.0]),
+        )
+        engine.start_battle(Difficulty.NORMAL)
+        engine._player.statuses.append(StatusEffect(StatusType.POISON, 2))
+
+        result = engine.execute_player_pose(PoseId.PEACE)
+        self.assertTrue(result.accepted)
+        self.assertEqual(result.snapshot.player.hp, 26)
+        self.assertEqual(result.snapshot.phase, GamePhase.ENEMY_TURN_PREPARE)
+        self.assertIn("damage", result.sound_events)
+
+        # Lethal poison damage even if last enemy is killed on the same action -> LOSE takes precedence (flow.md)
+        lethal_engine = self._make_engine(
+            [["slime_01"]],
+            rng=_SequenceRandom([0.0]),
+        )
+        lethal_engine.start_battle(Difficulty.NORMAL)
+        lethal_engine._player.hp = 3
+        lethal_engine._player.statuses.append(StatusEffect(StatusType.POISON, 2))
+
+        lethal_result = lethal_engine.execute_player_pose(PoseId.PEACE)
+        self.assertTrue(lethal_result.accepted)
+        self.assertEqual(lethal_result.snapshot.player.hp, 0)
+        self.assertEqual(lethal_result.snapshot.phase, GamePhase.LOSE)
+        self.assertIn("defeat", lethal_result.sound_events)
+
+    def test_REQ_008_demon_king_endures_once_at_hp_1_then_falls(self) -> None:
+        """REQ-008: Demon King endures lethal damage once at HP 1 (when HP > 1), then dies on next hit."""
+        engine = self._make_engine(
+            [["demon_king_17"]],
+            rng=_SequenceRandom([0.0, 0.0]),
+        )
+        engine.start_battle(Difficulty.HARD)
+        engine._enemies[0].hp = 5
+        engine._player.mp = 90
+
+        # First lethal hit (HP 5 -> endures at HP 1)
+        res1 = engine.execute_player_pose(PoseId.SMASH)
+        self.assertTrue(res1.accepted)
+        self.assertEqual(res1.snapshot.enemies[0].hp, 1)
+        self.assertTrue(res1.snapshot.enemies[0].alive)
+        self.assertTrue(res1.snapshot.enemies[0].endure_used)
+        self.assertEqual(res1.snapshot.phase, GamePhase.ENEMY_TURN_PREPARE)
+
+        # Second hit while HP == 1 -> defeated -> WIN
+        engine._phase = GamePhase.PLAYER_TURN
+        res2 = engine.execute_player_pose(PoseId.PEACE)
+        self.assertTrue(res2.accepted)
+        self.assertEqual(res2.snapshot.enemies[0].hp, 0)
+        self.assertFalse(res2.snapshot.enemies[0].alive)
+        self.assertEqual(res2.snapshot.phase, GamePhase.WIN)
+        self.assertIn("victory", res2.sound_events)
+
+        # Also verify: if Demon King is already at HP 1 before endure_used is set, endure does NOT trigger
+        engine2 = self._make_engine(
+            [["demon_king_17"]],
+            rng=_SequenceRandom([0.0]),
+        )
+        engine2.start_battle(Difficulty.HARD)
+        engine2._enemies[0].hp = 1
+        res3 = engine2.execute_player_pose(PoseId.PEACE)
+        self.assertEqual(res3.snapshot.enemies[0].hp, 0)
+        self.assertFalse(res3.snapshot.enemies[0].alive)
+        self.assertEqual(res3.snapshot.phase, GamePhase.WIN)
+
+    def test_REQ_008_wave_transition_carries_over_state_and_final_wave_wins(self) -> None:
+        """REQ-008: Clearing a wave advances to next wave with state carryover +10 MP, final wave sets WIN (AC-008-1)."""
+        engine = self._make_engine(
+            [["slime_01"], ["ghost_02"], ["slime_01"]],
+            rng=_SequenceRandom([0.0, 0.0, 0.0]),
+        )
+        engine.start_battle(Difficulty.EASY)
+        engine._player.hp = 20
+        engine._player.mp = 25
+        engine._player.statuses = [StatusEffect(StatusType.DEF_UP, 2)]
+
+        # Kill Wave 1 slime_01 (HP 10, DEF 0) with Itto Ryodan (dmg 15)
+        w1 = engine.execute_player_pose(PoseId.PEACE)
+        self.assertTrue(w1.accepted)
+        self.assertEqual(w1.snapshot.wave_index, 2)
+        self.assertEqual(w1.snapshot.phase, GamePhase.PLAYER_TURN)
+        self.assertEqual([e.monster_id for e in w1.snapshot.enemies], ["ghost_02"])
+        self.assertEqual(w1.snapshot.selected_target_index, 0)
+        # Carryover: HP 20, MP 25 + 10 = 35, DEF_UP preserved
+        self.assertEqual(w1.snapshot.player.hp, 20)
+        self.assertEqual(w1.snapshot.player.mp, 35)
+        self.assertEqual(w1.snapshot.player.statuses, [StatusEffect(StatusType.DEF_UP, 2)])
+
+        # Kill Wave 2 ghost_02 (HP 15, DEF 3) with Seiken Zuki (dmg floor(441/24)=18)
+        w2 = engine.execute_player_pose(PoseId.PUNCH)
+        self.assertTrue(w2.accepted)
+        self.assertEqual(w2.snapshot.wave_index, 3)
+        self.assertEqual(w2.snapshot.phase, GamePhase.PLAYER_TURN)
+        self.assertEqual([e.monster_id for e in w2.snapshot.enemies], ["slime_01"])
+        self.assertEqual(w2.snapshot.player.mp, 45)  # 35 + 10
+
+        # Kill Final Wave 3 slime_01 -> WIN
+        w3 = engine.execute_player_pose(PoseId.PEACE)
+        self.assertTrue(w3.accepted)
+        self.assertEqual(w3.snapshot.wave_index, 3)
+        self.assertEqual(w3.snapshot.phase, GamePhase.WIN)
+        self.assertIn("victory", w3.sound_events)
+
+    def test_REQ_009_rejects_pose_outside_player_turn(self) -> None:
+        """REQ-009: execute_player_pose() returns accepted=False when phase != PLAYER_TURN (AC-009-3)."""
+        for phase in (
+            GamePhase.ENEMY_TURN_PREPARE,
+            GamePhase.ENEMY_DODGE,
+            GamePhase.WIN,
+            GamePhase.LOSE,
+        ):
+            with self.subTest(phase=phase.value):
+                engine = self._make_engine([["slime_01"], ["slime_01"], ["slime_01"]])
+                engine.start_battle(Difficulty.EASY)
+                engine._phase = phase
+
+                result = engine.execute_player_pose(PoseId.PEACE)
+                self.assertFalse(result.accepted)
+                self.assertEqual(result.snapshot.phase, phase)
+                self.assertEqual(result.snapshot.enemies[0].hp, 10)
+                self.assertEqual(result.snapshot.player.hp, 30)
+                self.assertEqual(result.snapshot.player.mp, 10)
+                self.assertEqual(result.sound_events, [])
 
 
 if __name__ == "__main__":
