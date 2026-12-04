@@ -4,13 +4,18 @@ from __future__ import annotations
 
 from collections import deque
 import threading
+import time
 from pathlib import Path
 from typing import Any
+
+import cv2
+import numpy as np
 
 from app.battle_engine import BattleDataLoader, BattleEngine
 from app.hand_recognizer import CameraCapture, HandPoseClassifier, PoseHoldTracker
 from app.models import (
     AssetLoadError,
+    BattleActionResult,
     BattleSnapshot,
     CameraError,
     Difficulty,
@@ -60,12 +65,16 @@ class GameSessionController:
         )
         self._latest_jpeg: bytes | None = None
         self._fps: float = 0.0
+        self._last_frame_timestamp: float | None = None
 
         self._se_seq: int = 0
         self._se_events: deque[dict[str, Any]] = deque(maxlen=64)
 
         self._dodge_remaining_seconds: float | None = None
         self._dodge_last_timestamp: float | None = None
+
+        self._stop_event = threading.Event()
+        self._worker_thread: threading.Thread | None = None
 
     def startup(self) -> bool:
         """Validate required assets and initialize classifier/engine."""
@@ -280,6 +289,185 @@ class GameSessionController:
         """Return the most recently encoded JPEG frame bytes, or None."""
         with self._lock:
             return self._latest_jpeg
+
+    def _advance_enemy_prepare(self, now: float) -> None:
+        """Step through non-attack enemy actions until ENEMY_DODGE or round end."""
+        if self._engine is None:
+            return
+        while self._engine.get_snapshot().phase == GamePhase.ENEMY_TURN_PREPARE:
+            res = self._engine.prepare_next_enemy_action()
+            self._enqueue_sound_events(res.sound_events)
+            if not res.accepted:
+                break
+
+        snapshot = self._engine.get_snapshot()
+        if snapshot.phase == GamePhase.ENEMY_DODGE and snapshot.dodge_prompt is not None:
+            self._dodge_remaining_seconds = float(snapshot.dodge_prompt.time_limit_seconds)
+            self._dodge_last_timestamp = now
+        self._sync_screen_with_battle_phase()
+
+    def _handle_dodge_resolution(self, res: BattleActionResult, now: float) -> None:
+        """Process the outcome of resolve_enemy_dodge and advance phase/timer."""
+        self._enqueue_sound_events(res.sound_events)
+        self._tracker.reset()
+        self._dodge_remaining_seconds = None
+        self._dodge_last_timestamp = None
+
+        if res.snapshot.phase == GamePhase.ENEMY_TURN_PREPARE:
+            self._advance_enemy_prepare(now)
+        elif (
+            res.snapshot.phase == GamePhase.ENEMY_DODGE
+            and res.snapshot.dodge_prompt is not None
+        ):
+            self._dodge_remaining_seconds = float(
+                res.snapshot.dodge_prompt.time_limit_seconds
+            )
+            self._dodge_last_timestamp = now
+            self._sync_screen_with_battle_phase()
+        else:
+            self._sync_screen_with_battle_phase()
+
+    def process_frame(self, frame_bgr: np.ndarray, now: float) -> dict[str, Any]:
+        """Classify a BGR frame, encode JPEG, update hold tracker, and advance battle/timer."""
+        ok, buf = cv2.imencode(
+            ".jpg", frame_bgr, [int(cv2.IMWRITE_JPEG_QUALITY), 80]
+        )
+        jpeg_bytes = buf.tobytes() if ok else None
+
+        with self._lock:
+            if jpeg_bytes is not None:
+                self._latest_jpeg = jpeg_bytes
+
+            if self._last_frame_timestamp is not None and now > self._last_frame_timestamp:
+                instant_fps = 1.0 / (now - self._last_frame_timestamp)
+                self._fps = (
+                    instant_fps
+                    if self._fps <= 0.0
+                    else (0.7 * self._fps + 0.3 * instant_fps)
+                )
+            self._last_frame_timestamp = now
+
+            if (
+                self._screen != ScreenState.BATTLE
+                or not self._battle_active
+                or self._engine is None
+            ):
+                return self.get_state()
+
+            pose_result = (
+                self._classifier.classify_frame(frame_bgr)
+                if self._classifier is not None
+                else PoseResult(
+                    pose_id=None,
+                    similarity=0.0,
+                    hand_detected=False,
+                    landmarks=None,
+                )
+            )
+            self._latest_pose = pose_result
+            hold_state = self._tracker.update(pose_result.pose_id, now)
+
+            snapshot = self._engine.get_snapshot()
+            if snapshot.phase == GamePhase.ENEMY_TURN_PREPARE:
+                self._advance_enemy_prepare(now)
+            elif snapshot.phase == GamePhase.PLAYER_TURN:
+                if hold_state.confirmed_pose is not None:
+                    res = self._engine.execute_player_pose(hold_state.confirmed_pose)
+                    self._enqueue_sound_events(res.sound_events)
+                    self._tracker.reset()
+                    if res.snapshot.phase == GamePhase.ENEMY_TURN_PREPARE:
+                        self._advance_enemy_prepare(now)
+                    else:
+                        self._sync_screen_with_battle_phase()
+            elif (
+                snapshot.phase == GamePhase.ENEMY_DODGE
+                and snapshot.dodge_prompt is not None
+            ):
+                if self._dodge_remaining_seconds is None:
+                    self._dodge_remaining_seconds = float(
+                        snapshot.dodge_prompt.time_limit_seconds
+                    )
+                if self._dodge_last_timestamp is None:
+                    self._dodge_last_timestamp = now
+                else:
+                    dt = max(0.0, now - self._dodge_last_timestamp)
+                    self._dodge_last_timestamp = now
+                    self._dodge_remaining_seconds = max(
+                        0.0, self._dodge_remaining_seconds - dt
+                    )
+
+                target_pose = snapshot.dodge_prompt.target_pose
+                held_match = hold_state.confirmed_pose == target_pose
+                timed_out = self._dodge_remaining_seconds <= 1e-9
+                timeout_match = timed_out and (pose_result.pose_id == target_pose)
+
+                if held_match or timeout_match:
+                    res = self._engine.resolve_enemy_dodge(True)
+                    self._handle_dodge_resolution(res, now)
+                elif timed_out:
+                    res = self._engine.resolve_enemy_dodge(False)
+                    self._handle_dodge_resolution(res, now)
+
+            return self.get_state()
+
+    def _background_loop(self) -> None:
+        while not self._stop_event.is_set():
+            with self._lock:
+                should_capture = (
+                    self._screen == ScreenState.BATTLE
+                    and self._camera is not None
+                    and self._camera.is_opened()
+                )
+                camera = self._camera
+
+            if not should_capture or camera is None:
+                self._stop_event.wait(0.03)
+                continue
+
+            try:
+                frame = camera.read_frame()
+            except CameraError as exc:
+                with self._lock:
+                    if self._screen == ScreenState.BATTLE:
+                        self._screen = ScreenState.BATTLE_CAMERA_ERROR
+                        self._error_message = (
+                            f"カメラが接続されていません／映像の取得に失敗しました: {exc}"
+                        )
+                        self._dodge_last_timestamp = None
+                    self._release_camera_safely()
+                self._stop_event.wait(0.05)
+                continue
+
+            self.process_frame(frame, time.monotonic())
+            self._stop_event.wait(0.01)
+
+    def start_background_loop(self) -> None:
+        """Start the background camera capture and pose recognition thread."""
+        with self._lock:
+            if self._worker_thread is not None and self._worker_thread.is_alive():
+                return
+            self._stop_event.clear()
+            self._worker_thread = threading.Thread(
+                target=self._background_loop,
+                name="victory-sign-camera-loop",
+                daemon=True,
+            )
+            self._worker_thread.start()
+
+    def stop(self) -> None:
+        """Stop the background loop and release camera and classifier resources."""
+        self._stop_event.set()
+        thread = self._worker_thread
+        if thread is not None and thread.is_alive():
+            thread.join(timeout=2.0)
+        self._worker_thread = None
+        with self._lock:
+            self._release_camera_safely()
+            if self._classifier is not None:
+                try:
+                    self._classifier.close()
+                except Exception:
+                    pass
 
     def get_state(self) -> dict[str, Any]:
         """Return a JSON-serializable snapshot of the full session state."""
