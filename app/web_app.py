@@ -3,8 +3,15 @@
 from __future__ import annotations
 
 from collections import deque
+from http import HTTPStatus
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import json
+import mimetypes
+import sys
 import threading
 import time
+import urllib.parse
+import webbrowser
 from pathlib import Path
 from typing import Any
 
@@ -21,6 +28,7 @@ from app.models import (
     Difficulty,
     GamePhase,
     HoldState,
+    PoseId,
     PoseResult,
     ScreenState,
 )
@@ -511,3 +519,288 @@ class GameSessionController:
                 "se_events": se_events_list,
                 "fps": round(self._fps, 1),
             }
+
+
+def _build_placeholder_jpeg() -> bytes:
+    """Create a minimal black JPEG image for MJPEG stream before camera frames arrive."""
+    blank = np.zeros((240, 320, 3), dtype=np.uint8)
+    ok, buf = cv2.imencode(".jpg", blank, [int(cv2.IMWRITE_JPEG_QUALITY), 70])
+    return buf.tobytes() if ok else b""
+
+
+def _safe_resolve_under(base_dir: Path, raw_rel_path: str) -> Path | None:
+    """Resolve a URL subpath safely under base_dir, rejecting traversal attempts."""
+    decoded = urllib.parse.unquote(raw_rel_path).lstrip("/")
+    if not decoded or "\\" in decoded:
+        return None
+    parts = Path(decoded).parts
+    if any(part in ("..", "") for part in parts):
+        return None
+    base_resolved = base_dir.resolve()
+    candidate = (base_resolved / decoded).resolve()
+    try:
+        if not candidate.is_relative_to(base_resolved):
+            return None
+    except AttributeError:
+        return None
+    if not candidate.is_file():
+        return None
+    return candidate
+
+
+def _guess_content_type(path: Path) -> str:
+    suffix = path.suffix.lower()
+    if suffix == ".html":
+        return "text/html; charset=utf-8"
+    if suffix == ".css":
+        return "text/css; charset=utf-8"
+    if suffix == ".js":
+        return "application/javascript; charset=utf-8"
+    if suffix in (".jpg", ".jpeg"):
+        return "image/jpeg"
+    if suffix == ".png":
+        return "image/png"
+    if suffix == ".wav":
+        return "audio/wav"
+    guessed, _ = mimetypes.guess_type(str(path))
+    return guessed or "application/octet-stream"
+
+
+class BattleWebServer(ThreadingHTTPServer):
+    """Local HTTP server for Victory Sign SPA, REST API, and MJPEG stream (DES-010)."""
+
+    daemon_threads = True
+    allow_reuse_address = True
+
+    def __init__(
+        self,
+        server_address: tuple[str, int],
+        RequestHandlerClass: type[BaseHTTPRequestHandler],
+        *,
+        controller: GameSessionController,
+        static_dir: Path,
+        data_dir: Path,
+    ) -> None:
+        self.controller = controller
+        self.static_dir = static_dir
+        self.data_dir = data_dir
+        self.placeholder_jpeg = _build_placeholder_jpeg()
+        super().__init__(server_address, RequestHandlerClass)
+
+
+class _BattleRequestHandler(BaseHTTPRequestHandler):
+    """HTTP request handler for Victory Sign endpoints."""
+
+    server: BattleWebServer
+
+    def log_message(self, format: str, *args: Any) -> None:  # noqa: A002
+        return
+
+    def _send_bytes(
+        self,
+        status: int,
+        content_type: str,
+        body: bytes,
+        *,
+        cache_control: str = "no-cache",
+    ) -> None:
+        self.send_response(status)
+        self.send_header("Content-Type", content_type)
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", cache_control)
+        self.end_headers()
+        self.wfile.write(body)
+
+    def _send_json(self, status: int, payload: dict[str, Any]) -> None:
+        body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+        self._send_bytes(
+            status,
+            "application/json; charset=utf-8",
+            body,
+            cache_control="no-store",
+        )
+
+    def _serve_file(self, file_path: Path | None) -> None:
+        if file_path is None:
+            self._send_json(
+                HTTPStatus.NOT_FOUND,
+                {"error": "File not found"},
+            )
+            return
+        try:
+            data = file_path.read_bytes()
+        except OSError:
+            self._send_json(
+                HTTPStatus.INTERNAL_SERVER_ERROR,
+                {"error": "Failed to read file"},
+            )
+            return
+        self._send_bytes(
+            HTTPStatus.OK,
+            _guess_content_type(file_path),
+            data,
+            cache_control="no-cache",
+        )
+
+    def do_GET(self) -> None:  # noqa: N802
+        parsed_path = urllib.parse.urlsplit(self.path).path
+
+        if parsed_path == "/":
+            index_path = self.server.static_dir / "index.html"
+            if not index_path.is_file():
+                self._send_json(HTTPStatus.NOT_FOUND, {"error": "index.html not found"})
+                return
+            self._serve_file(index_path)
+            return
+
+        if parsed_path.startswith("/static/"):
+            rel_path = parsed_path[len("/static/") :]
+            resolved = _safe_resolve_under(self.server.static_dir, rel_path)
+            self._serve_file(resolved)
+            return
+
+        if parsed_path.startswith("/assets/"):
+            rel_path = parsed_path[len("/assets/") :]
+            resolved = _safe_resolve_under(self.server.data_dir, rel_path)
+            self._serve_file(resolved)
+            return
+
+        if parsed_path == "/api/state":
+            self._send_json(HTTPStatus.OK, self.server.controller.get_state())
+            return
+
+        if parsed_path == "/video_feed":
+            self.send_response(HTTPStatus.OK)
+            self.send_header(
+                "Content-Type",
+                "multipart/x-mixed-replace; boundary=frame",
+            )
+            self.send_header("Cache-Control", "no-cache, no-store, must-revalidate")
+            self.end_headers()
+            try:
+                while not self.server.controller._stop_event.is_set():
+                    jpeg = (
+                        self.server.controller.get_latest_jpeg()
+                        or self.server.placeholder_jpeg
+                    )
+                    header = (
+                        b"--frame\r\n"
+                        b"Content-Type: image/jpeg\r\n"
+                        + f"Content-Length: {len(jpeg)}\r\n\r\n".encode("ascii")
+                    )
+                    self.wfile.write(header + jpeg + b"\r\n")
+                    self.wfile.flush()
+                    time.sleep(0.05)
+            except (BrokenPipeError, ConnectionResetError, OSError):
+                return
+            return
+
+        self._send_json(HTTPStatus.NOT_FOUND, {"error": "Not found"})
+
+    def do_POST(self) -> None:  # noqa: N802
+        parsed_path = urllib.parse.urlsplit(self.path).path
+        if parsed_path != "/api/command":
+            self._send_json(HTTPStatus.NOT_FOUND, {"error": "Not found"})
+            return
+
+        try:
+            length = int(self.headers.get("Content-Length", "0"))
+        except ValueError:
+            self._send_json(HTTPStatus.BAD_REQUEST, {"error": "Invalid Content-Length"})
+            return
+
+        raw_body = self.rfile.read(max(0, length))
+        try:
+            body = json.loads(raw_body.decode("utf-8"))
+        except (UnicodeDecodeError, json.JSONDecodeError):
+            self._send_json(HTTPStatus.BAD_REQUEST, {"error": "Invalid JSON body"})
+            return
+
+        if not isinstance(body, dict) or not isinstance(body.get("command"), str):
+            self._send_json(
+                HTTPStatus.BAD_REQUEST,
+                {"error": "Request body must be a JSON object with string 'command'"},
+            )
+            return
+
+        payload = body.get("payload")
+        if payload is not None and not isinstance(payload, dict):
+            self._send_json(
+                HTTPStatus.BAD_REQUEST,
+                {"error": "'payload' must be a JSON object when provided"},
+            )
+            return
+
+        updated_state = self.server.controller.handle_command(body["command"], payload)
+        self._send_json(HTTPStatus.OK, updated_state)
+
+
+def create_server(
+    controller: GameSessionController,
+    host: str = "127.0.0.1",
+    port: int = 8000,
+) -> BattleWebServer:
+    """Create and bind a ThreadingHTTPServer for Victory Sign (DES-010)."""
+    static_dir = Path(__file__).resolve().parent / "static"
+    return BattleWebServer(
+        (host, port),
+        _BattleRequestHandler,
+        controller=controller,
+        static_dir=static_dir,
+        data_dir=controller.data_dir,
+    )
+
+
+def run_app(
+    host: str = "127.0.0.1",
+    port: int = 8000,
+    open_browser: bool = True,
+    *,
+    data_dir: Path | None = None,
+) -> int:
+    """Run the Victory Sign local web server and background recognition loop (DES-010)."""
+    resolved_data_dir = (
+        Path(data_dir)
+        if data_dir is not None
+        else Path(__file__).resolve().parent.parent / "data"
+    )
+    controller = GameSessionController(resolved_data_dir)
+    if not controller.startup():
+        state = controller.get_state()
+        print(
+            f"[Victory Sign] Startup error: {state['error_message']}",
+            file=sys.stderr,
+        )
+        return 1
+
+    try:
+        try:
+            server = create_server(controller, host=host, port=port)
+        except OSError:
+            if port == 0:
+                raise
+            server = create_server(controller, host=host, port=0)
+    except OSError as exc:
+        print(f"[Victory Sign] Failed to bind HTTP server: {exc}", file=sys.stderr)
+        controller.stop()
+        return 1
+
+    controller.start_background_loop()
+    actual_port = server.server_address[1]
+    url = f"http://{host}:{actual_port}/"
+    print(f"[Victory Sign] Listening on {url}")
+    if open_browser:
+        webbrowser.open(url)
+
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        server.server_close()
+        controller.stop()
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(run_app())

@@ -1,13 +1,18 @@
-"""Tests for app.web_app (T-012, T-013 / DES-009).
+"""Tests for app.web_app (T-012, T-013, T-014 / DES-009, DES-010).
 
-Covers REQ-001 through REQ-006, REQ-008, REQ-009, NFR-004.
+Covers REQ-001 through REQ-006, REQ-008, REQ-009, NFR-001 through NFR-004.
 """
 
 from __future__ import annotations
 
+import http.client
+import json
 import random
 import tempfile
+import threading
 import unittest
+import urllib.error
+import urllib.request
 from pathlib import Path
 from typing import Any
 
@@ -23,7 +28,7 @@ from app.models import (
     PoseResult,
     ScreenState,
 )
-from app.web_app import GameSessionController
+from app.web_app import GameSessionController, create_server, run_app
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 DATA_DIR = REPO_ROOT / "data"
@@ -497,6 +502,136 @@ class TestGameSessionControllerT013(unittest.TestCase):
 
         self.assertFalse(cam.is_opened())
         self.assertTrue(clf.closed)
+
+
+class TestBattleWebServerT014(unittest.TestCase):
+    """T-014: ThreadingHTTPServer API, asset serving, and MJPEG stream (DES-010)."""
+
+    def _start_test_server(
+        self, ctrl: GameSessionController
+    ) -> tuple[Any, threading.Thread, str]:
+        server = create_server(ctrl, host="127.0.0.1", port=0)
+        port = server.server_address[1]
+        thread = threading.Thread(
+            target=server.serve_forever,
+            kwargs={"poll_interval": 0.05},
+            daemon=True,
+        )
+        thread.start()
+        return server, thread, f"http://127.0.0.1:{port}"
+
+    def test_REQ_001_REQ_004_NFR_001_NFR_002_get_api_state_and_post_command(self) -> None:
+        """REQ-001, REQ-004, NFR-001, NFR-002: GET /api/state and POST /api/command return JSON and update state."""
+        ctrl, _, _, _, _ = _make_controller()
+        ctrl.startup()
+        server, thread, base_url = self._start_test_server(ctrl)
+        try:
+            with urllib.request.urlopen(f"{base_url}/api/state", timeout=3.0) as resp:
+                self.assertEqual(resp.status, 200)
+                self.assertIn("application/json", resp.headers.get("Content-Type", ""))
+                data = json.loads(resp.read().decode("utf-8"))
+                self.assertEqual(data["screen"], ScreenState.TITLE.value)
+                self.assertEqual(data["difficulty"], Difficulty.NORMAL.value)
+
+            req = urllib.request.Request(
+                f"{base_url}/api/command",
+                data=json.dumps(
+                    {"command": "set_difficulty", "payload": {"difficulty": "hard"}}
+                ).encode("utf-8"),
+                headers={"Content-Type": "application/json"},
+                method="POST",
+            )
+            with urllib.request.urlopen(req, timeout=3.0) as resp:
+                self.assertEqual(resp.status, 200)
+                updated = json.loads(resp.read().decode("utf-8"))
+                self.assertEqual(updated["difficulty"], Difficulty.HARD.value)
+
+            bad_req = urllib.request.Request(
+                f"{base_url}/api/command",
+                data=b"{invalid json",
+                headers={"Content-Type": "application/json"},
+                method="POST",
+            )
+            with self.assertRaises(urllib.error.HTTPError) as ctx:
+                urllib.request.urlopen(bad_req, timeout=3.0)
+            self.assertEqual(ctx.exception.code, 400)
+        finally:
+            server.shutdown()
+            server.server_close()
+            thread.join(timeout=2.0)
+
+    def test_REQ_001_NFR_003_assets_serving_and_traversal_protection(self) -> None:
+        """REQ-001, NFR-003: GET /assets/... serves files and blocks directory traversal."""
+        ctrl, _, _, _, _ = _make_controller()
+        ctrl.startup()
+        server, thread, base_url = self._start_test_server(ctrl)
+        port = server.server_address[1]
+        try:
+            with urllib.request.urlopen(
+                f"{base_url}/assets/hand_sign/hand_peace.jpg", timeout=3.0
+            ) as resp:
+                self.assertEqual(resp.status, 200)
+                self.assertGreater(len(resp.read()), 100)
+
+            with urllib.request.urlopen(
+                f"{base_url}/assets/se/attack.wav", timeout=3.0
+            ) as resp:
+                self.assertEqual(resp.status, 200)
+                wav_bytes = resp.read()
+                self.assertTrue(wav_bytes.startswith(b"RIFF"))
+
+            for bad_path in ("/assets/../../AGENTS.md", "/assets/%2e%2e/AGENTS.md"):
+                conn = http.client.HTTPConnection("127.0.0.1", port, timeout=3.0)
+                try:
+                    conn.request("GET", bad_path)
+                    resp = conn.getresponse()
+                    resp.read()
+                    self.assertIn(resp.status, (403, 404))
+                finally:
+                    conn.close()
+        finally:
+            server.shutdown()
+            server.server_close()
+            thread.join(timeout=2.0)
+
+    def test_REQ_004_NFR_004_video_feed_mjpeg_stream(self) -> None:
+        """REQ-004, NFR-004: GET /video_feed returns MJPEG multipart header and JPEG frames."""
+        ctrl, _, _, _, _ = _make_controller()
+        ctrl.startup()
+        ctrl.handle_command("start_game")
+        ctrl.process_frame(np.zeros((48, 64, 3), dtype=np.uint8), now=1.0)
+        server, thread, _ = self._start_test_server(ctrl)
+        port = server.server_address[1]
+        try:
+            conn = http.client.HTTPConnection("127.0.0.1", port, timeout=3.0)
+            try:
+                conn.request("GET", "/video_feed")
+                resp = conn.getresponse()
+                self.assertEqual(resp.status, 200)
+                ctype = resp.getheader("Content-Type", "")
+                self.assertIn("multipart/x-mixed-replace", ctype)
+                self.assertIn("boundary=frame", ctype)
+                chunk = resp.read(256)
+                self.assertIn(b"--frame", chunk)
+                self.assertIn(b"image/jpeg", chunk)
+                self.assertIn(b"\xff\xd8", chunk)
+            finally:
+                conn.close()
+        finally:
+            server.shutdown()
+            server.server_close()
+            thread.join(timeout=2.0)
+
+    def test_REQ_001_NFR_003_run_app_returns_1_on_startup_failure(self) -> None:
+        """REQ-001, NFR-003: run_app() returns exit code 1 when required assets are missing."""
+        with tempfile.TemporaryDirectory() as tmp:
+            code = run_app(
+                host="127.0.0.1",
+                port=0,
+                open_browser=False,
+                data_dir=Path(tmp),
+            )
+            self.assertEqual(code, 1)
 
 
 if __name__ == "__main__":
