@@ -1,0 +1,211 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Victory Sign</title>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  <!-- Startup Error Screen -->
+  <section id="screen-startup-error" class="screen hidden" role="alert">
+    <div class="card center-card error-card">
+      <h1>起動エラー</h1>
+      <p class="subtitle">必要なアセットまたはデータファイルの読み込みに失敗しました。</p>
+      <pre id="startup-error-message" class="error-box"></pre>
+      <p class="hint">不足しているファイルを配置したうえで、アプリケーションを再起動してください。</p>
+    </div>
+  </section>
+
+  <!-- Title Screen -->
+  <section id="screen-title" class="screen">
+    <div class="card center-card title-card">
+      <div class="title-badge">HAND-SIGN BATTLE RPG</div>
+      <h1 class="game-title">Victory Sign</h1>
+      <p class="subtitle">カメラでハンドサインを認識して戦うターン制バトル</p>
+
+      <div class="difficulty-panel" aria-label="難易度設定">
+        <div class="panel-label">難易度設定</div>
+        <div class="difficulty-buttons">
+          <button type="button" class="diff-btn" data-difficulty="easy">Easy</button>
+          <button type="button" class="diff-btn active" data-difficulty="normal">Normal</button>
+          <button type="button" class="diff-btn" data-difficulty="hard">Hard</button>
+        </div>
+        <div id="title-difficulty-display" class="difficulty-current">選択中: Normal</div>
+      </div>
+
+      <div class="title-actions">
+        <button id="btn-start-game" type="button" class="btn primary-btn">ゲーム開始</button>
+        <button id="btn-title-help" type="button" class="btn secondary-btn">操作方法の確認</button>
+      </div>
+
+      <p class="hint">キーボード: ←/→ 難易度変更 / Enter ゲーム開始 / H 操作方法</p>
+    </div>
+  </section>
+
+  <!-- 6-Region Battle Screen (UI.png) -->
+  <main id="screen-battle" class="battle-grid hidden">
+    <!-- Region 1 (Top-Left): 手の見本のアイコン -->
+    <section id="region-target-pose" class="panel panel-target">
+      <div class="panel-header">手の見本アイコン</div>
+      <div class="pose-box">
+        <img id="target-pose-img" class="pose-img hidden" alt="手の見本ポーズ">
+        <div id="target-pose-placeholder" class="pose-placeholder">
+          <span>自分のターン</span>
+          <small>下のスキルポーズを3秒キープ</small>
+        </div>
+        <div id="target-pose-label" class="pose-label">待機中</div>
+      </div>
+    </section>
+
+    <!-- Region 2 (Mid-Left): 認識されたもののアイコン -->
+    <section id="region-recognized-pose" class="panel panel-recognized">
+      <div class="panel-header">認識結果アイコン</div>
+      <div class="pose-box">
+        <img id="recognized-pose-img" class="pose-img hidden" alt="認識された手のポーズ">
+        <div id="recognized-pose-placeholder" class="pose-placeholder">
+          <span>未検出</span>
+          <small>カメラに手を映してください</small>
+        </div>
+        <div id="recognized-pose-label" class="pose-label">なし</div>
+        <div class="hold-meter" aria-label="3秒キープ進捗">
+          <div id="hold-progress-bar" class="hold-bar"></div>
+        </div>
+        <div id="hold-progress-text" class="hold-text">0.0s / 3.0s</div>
+      </div>
+    </section>
+
+    <!-- Region 3 (Bottom-Left): カメラ -->
+    <section id="region-camera" class="panel panel-camera">
+      <div class="panel-header">
+        <span>カメラ映像</span>
+        <span id="camera-fps" class="fps-badge">0.0 FPS</span>
+      </div>
+      <div class="camera-frame">
+        <img id="camera-stream" alt="カメラ映像">
+      </div>
+    </section>
+
+    <!-- Region 4 (Top-Right): ゲーム画面 -->
+    <section id="region-game" class="panel panel-game">
+      <div class="game-topbar">
+        <div class="game-meta">
+          <span id="battle-wave" class="meta-badge">Wave 1/3</span>
+          <span id="battle-difficulty" class="meta-badge">Normal</span>
+          <span id="battle-phase" class="meta-badge phase-badge">自分のターン</span>
+        </div>
+        <div class="game-controls">
+          <button id="btn-battle-help" type="button" class="btn small-btn">ヘルプ (H)</button>
+          <button id="btn-battle-settings" type="button" class="btn small-btn">設定 (Esc)</button>
+        </div>
+      </div>
+
+      <div id="dodge-timer-wrap" class="dodge-timer-wrap hidden">
+        <div class="dodge-timer-header">
+          <span id="dodge-prompt-text">回避ポーズをとれ！</span>
+          <span id="dodge-timer-seconds">5.0s</span>
+        </div>
+        <div class="dodge-timer-track">
+          <div id="dodge-timer-bar" class="dodge-timer-bar"></div>
+        </div>
+      </div>
+
+      <div id="enemy-arena" class="enemy-arena" aria-label="敵キャラクター一覧"></div>
+      <div class="target-hint">単体攻撃ターゲット切替: ←/→ キー または 1〜9 キー / 敵カードをクリック</div>
+    </section>
+
+    <!-- Region 5 (Mid-Right): ダイアログ -->
+    <section id="region-dialog" class="panel panel-dialog">
+      <div class="panel-header">ダイアログ</div>
+      <div id="battle-logs" class="battle-logs" aria-live="polite"></div>
+    </section>
+
+    <!-- Region 6 (Bottom-Right): 自分のHP、MP、状態変化 -->
+    <section id="region-player-status" class="panel panel-player">
+      <div class="player-bars">
+        <div class="stat-row">
+          <span class="stat-name">HP</span>
+          <div class="stat-track">
+            <div id="player-hp-bar" class="stat-fill hp-fill"></div>
+          </div>
+          <span id="player-hp-text" class="stat-val">30 / 30</span>
+        </div>
+        <div class="stat-row">
+          <span class="stat-name">MP</span>
+          <div class="stat-track">
+            <div id="player-mp-bar" class="stat-fill mp-fill"></div>
+          </div>
+          <span id="player-mp-text" class="stat-val">10 / 100</span>
+        </div>
+        <div class="player-statuses-row">
+          <span class="stat-name">状態</span>
+          <div id="player-statuses" class="status-badges"></div>
+        </div>
+      </div>
+      <div class="skill-strip" aria-label="スキル早見表">
+        <div class="skill-chip"><b>vサイン</b>: 一刀両断 (MP0)</div>
+        <div class="skill-chip"><b>グー</b>: 正拳突き (MP0)</div>
+        <div class="skill-chip"><b>右指差し</b>: マジックショット (MP15)</div>
+        <div class="skill-chip"><b>交差</b>: ラブ&amp;ピース (MP30)</div>
+        <div class="skill-chip"><b>パー</b>: ガードフォーム (MP10)</div>
+        <div class="skill-chip"><b>電話</b>: 力だめ (MP0)</div>
+        <div class="skill-chip"><b>前指差し</b>: ヒーロースマッシュ (MP90)</div>
+      </div>
+    </section>
+  </main>
+
+  <!-- Help Modal (Title & Battle) -->
+  <div id="modal-help" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="help-title">
+    <div class="card modal-card help-card">
+      <div class="modal-header">
+        <h2 id="help-title">操作方法・ハンドサイン一覧</h2>
+        <button id="btn-close-help" type="button" class="btn small-btn">閉じる (Esc)</button>
+      </div>
+      <div class="help-body">
+        <p class="help-desc">
+          自分のターンはスキルポーズを <b>3秒連続</b> で保つと発動します。相手ターンは制限時間 <b>5秒</b> 以内に見本ポーズを 3秒連続 または 0秒時点で一致させると回避成功です。
+        </p>
+        <div id="help-pose-grid" class="help-pose-grid"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Settings Modal -->
+  <div id="modal-settings" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="settings-title">
+    <div class="card modal-card settings-card">
+      <div class="modal-header">
+        <h2 id="settings-title">設定</h2>
+        <button id="btn-close-settings" type="button" class="btn small-btn">戻る (Esc)</button>
+      </div>
+      <div class="settings-body">
+        <button id="btn-toggle-mute" type="button" class="btn secondary-btn">効果音: ON</button>
+        <button id="btn-settings-resume" type="button" class="btn primary-btn">戦闘に戻る</button>
+        <button id="btn-settings-title" type="button" class="btn danger-btn">タイトルへ戻る</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Camera Error Overlay -->
+  <div id="overlay-camera-error" class="modal-backdrop hidden" role="alertdialog" aria-modal="true">
+    <div class="card modal-card error-card">
+      <h2>カメラエラー</h2>
+      <p id="camera-error-message" class="error-text"></p>
+      <div class="modal-actions">
+        <button id="btn-retry-camera" type="button" class="btn primary-btn">再接続を試す</button>
+        <button id="btn-camera-error-title" type="button" class="btn secondary-btn">タイトルへ戻る</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Result Overlay (Win / Lose) -->
+  <div id="overlay-result" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="card modal-card result-card">
+      <h2 id="result-title">勝利！</h2>
+      <p id="result-subtitle">すべての敵を倒しました！</p>
+      <button id="btn-result-title" type="button" class="btn primary-btn">タイトルへ戻る (Enter)</button>
+    </div>
+  </div>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>
