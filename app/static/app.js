@@ -100,6 +100,16 @@
     }
   }
 
+  function classifyChatMessage(line) {
+    if (line.includes("Wave") || line.includes("勝利") || line.includes("敗北")) {
+      return { cls: "chat-msg--system", sender: "戦況" };
+    }
+    if (line.startsWith("主人公") || line.includes("力をためた") || line.includes("HPが") || line.includes("回避した")) {
+      return { cls: "chat-msg--player", sender: "勇者" };
+    }
+    return { cls: "chat-msg--enemy", sender: "敵" };
+  }
+
   function renderBattle(state) {
     const battle = state.battle;
     if (!battle) return;
@@ -176,18 +186,23 @@
       arena.appendChild(card);
     });
 
-    // Region 5: Dialog logs
+    // Region 5 (Inside Game Screen): Chat-style dark fantasy dialogue scroll
     const logsEl = el("battle-logs");
     logsEl.innerHTML = "";
     (battle.logs || []).slice(-30).forEach((line) => {
-      const div = document.createElement("div");
-      div.className = "log-entry";
-      div.textContent = line;
-      logsEl.appendChild(div);
+      const meta = classifyChatMessage(line);
+      const bubble = document.createElement("div");
+      bubble.className = `chat-msg ${meta.cls}`;
+      const tag = document.createElement("span");
+      tag.className = "chat-sender";
+      tag.textContent = meta.sender;
+      bubble.appendChild(tag);
+      bubble.appendChild(document.createTextNode(line));
+      logsEl.appendChild(bubble);
     });
     logsEl.scrollTop = logsEl.scrollHeight;
 
-    // Region 6: Player HP, MP, statuses
+    // Region 6: Player HP, MP, Mana Orb, statuses & Inventory Grid
     const p = battle.player;
     const pHpPct = p.max_hp > 0 ? Math.round((p.hp / p.max_hp) * 100) : 0;
     const pMpPct = p.max_mp > 0 ? Math.round((p.mp / p.max_mp) * 100) : 0;
@@ -195,6 +210,15 @@
     el("player-hp-text").textContent = `${p.hp} / ${p.max_hp}`;
     el("player-mp-bar").style.width = `${pMpPct}%`;
     el("player-mp-text").textContent = `${p.mp} / ${p.max_mp}`;
+    el("mana-orb-fill").style.height = `${pMpPct}%`;
+    el("mana-orb-value").textContent = `${p.mp}`;
+
+    document.querySelectorAll("#skill-inventory-grid .inv-slot").forEach((slot) => {
+      const cost = Number(slot.dataset.mpCost || "0");
+      const affordable = p.mp >= cost;
+      slot.classList.toggle("ready", affordable);
+      slot.classList.toggle("insufficient", !affordable);
+    });
 
     const pStatuses = el("player-statuses");
     pStatuses.innerHTML = "";

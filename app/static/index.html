@@ -9,8 +9,10 @@
 <body>
   <!-- Startup Error Screen -->
   <section id="screen-startup-error" class="screen hidden" role="alert">
-    <div class="card center-card error-card">
-      <h1>起動エラー</h1>
+    <div class="stone-card center-card error-card">
+      <div class="ornate-corner tl"></div><div class="ornate-corner tr"></div>
+      <div class="ornate-corner bl"></div><div class="ornate-corner br"></div>
+      <h1 class="gothic-title">起動エラー</h1>
       <p class="subtitle">必要なアセットまたはデータファイルの読み込みに失敗しました。</p>
       <pre id="startup-error-message" class="error-box"></pre>
       <p class="hint">不足しているファイルを配置したうえで、アプリケーションを再起動してください。</p>
@@ -19,53 +21,72 @@
 
   <!-- Title Screen -->
   <section id="screen-title" class="screen">
-    <div class="card center-card title-card">
-      <div class="title-badge">HAND-SIGN BATTLE RPG</div>
+    <div class="stone-card center-card title-card">
+      <div class="ornate-corner tl"></div><div class="ornate-corner tr"></div>
+      <div class="ornate-corner bl"></div><div class="ornate-corner br"></div>
+
+      <div class="crest-emblem" aria-hidden="true">
+        <svg viewBox="0 0 64 40" class="gargoyle-svg">
+          <path d="M8 28 C14 14, 22 10, 32 8 C42 10, 50 14, 56 28 L46 24 L38 30 L32 22 L26 30 L18 24 Z" fill="none" stroke="currentColor" stroke-width="2"/>
+          <circle cx="32" cy="18" r="4" fill="currentColor"/>
+        </svg>
+      </div>
+      <div class="title-badge">HAND-SIGN DUNGEON RPG</div>
       <h1 class="game-title">Victory Sign</h1>
-      <p class="subtitle">カメラでハンドサインを認識して戦うターン制バトル</p>
+      <p class="subtitle">古の印を結び、闇の迷宮を踏破せよ</p>
 
       <div class="difficulty-panel" aria-label="難易度設定">
         <div class="panel-label">難易度設定</div>
         <div class="difficulty-buttons">
-          <button type="button" class="diff-btn" data-difficulty="easy">Easy</button>
-          <button type="button" class="diff-btn active" data-difficulty="normal">Normal</button>
-          <button type="button" class="diff-btn" data-difficulty="hard">Hard</button>
+          <button type="button" class="wood-btn diff-btn" data-difficulty="easy">Easy</button>
+          <button type="button" class="wood-btn diff-btn active" data-difficulty="normal">Normal</button>
+          <button type="button" class="wood-btn diff-btn" data-difficulty="hard">Hard</button>
         </div>
         <div id="title-difficulty-display" class="difficulty-current">選択中: Normal</div>
       </div>
 
       <div class="title-actions">
-        <button id="btn-start-game" type="button" class="btn primary-btn">ゲーム開始</button>
-        <button id="btn-title-help" type="button" class="btn secondary-btn">操作方法の確認</button>
+        <button id="btn-start-game" type="button" class="wood-btn primary-wood-btn">ゲーム開始</button>
+        <button id="btn-title-help" type="button" class="wood-btn">操作方法の確認</button>
       </div>
 
       <p class="hint">キーボード: ←/→ 難易度変更 / Enter ゲーム開始 / H 操作方法</p>
     </div>
   </section>
 
-  <!-- 6-Region Battle Screen (UI.png) -->
+  <!-- Dark Fantasy Dungeon Battle Screen -->
   <main id="screen-battle" class="battle-grid hidden">
     <!-- Region 1 (Top-Left): 手の見本のアイコン -->
-    <section id="region-target-pose" class="panel panel-target">
-      <div class="panel-header">手の見本アイコン</div>
+    <section id="region-target-pose" class="stone-panel panel-target">
+      <div class="panel-header">
+        <span class="rune-dot"></span>
+        <span>手の見本アイコン</span>
+      </div>
       <div class="pose-box">
-        <img id="target-pose-img" class="pose-img hidden" alt="手の見本ポーズ">
-        <div id="target-pose-placeholder" class="pose-placeholder">
-          <span>自分のターン</span>
-          <small>下のスキルポーズを3秒キープ</small>
+        <div class="iron-slot pose-slot">
+          <img id="target-pose-img" class="pose-img hidden" alt="手の見本ポーズ">
+          <div id="target-pose-placeholder" class="pose-placeholder">
+            <span>自分のターン</span>
+            <small>印を3秒保ちスキル発動</small>
+          </div>
         </div>
         <div id="target-pose-label" class="pose-label">待機中</div>
       </div>
     </section>
 
     <!-- Region 2 (Mid-Left): 認識されたもののアイコン -->
-    <section id="region-recognized-pose" class="panel panel-recognized">
-      <div class="panel-header">認識結果アイコン</div>
+    <section id="region-recognized-pose" class="stone-panel panel-recognized">
+      <div class="panel-header">
+        <span class="rune-dot arcane"></span>
+        <span>認識結果アイコン</span>
+      </div>
       <div class="pose-box">
-        <img id="recognized-pose-img" class="pose-img hidden" alt="認識された手のポーズ">
-        <div id="recognized-pose-placeholder" class="pose-placeholder">
-          <span>未検出</span>
-          <small>カメラに手を映してください</small>
+        <div class="iron-slot pose-slot">
+          <img id="recognized-pose-img" class="pose-img hidden" alt="認識された手のポーズ">
+          <div id="recognized-pose-placeholder" class="pose-placeholder">
+            <span>未検出</span>
+            <small>カメラに手を映してください</small>
+          </div>
         </div>
         <div id="recognized-pose-label" class="pose-label">なし</div>
         <div class="hold-meter" aria-label="3秒キープ進捗">
@@ -76,9 +97,9 @@
     </section>
 
     <!-- Region 3 (Bottom-Left): カメラ -->
-    <section id="region-camera" class="panel panel-camera">
+    <section id="region-camera" class="stone-panel panel-camera">
       <div class="panel-header">
-        <span>カメラ映像</span>
+        <span><span class="rune-dot"></span> カメラ映像</span>
         <span id="camera-fps" class="fps-badge">0.0 FPS</span>
       </div>
       <div class="camera-frame">
@@ -86,17 +107,20 @@
       </div>
     </section>
 
-    <!-- Region 4 (Top-Right): ゲーム画面 -->
-    <section id="region-game" class="panel panel-game">
+    <!-- Region 4 (Top-Right): ゲーム画面（敵アリーナ＋チャット形式ダイアログ内包） -->
+    <section id="region-game" class="stone-panel panel-game">
       <div class="game-topbar">
         <div class="game-meta">
-          <span id="battle-wave" class="meta-badge">Wave 1/3</span>
-          <span id="battle-difficulty" class="meta-badge">Normal</span>
-          <span id="battle-phase" class="meta-badge phase-badge">自分のターン</span>
+          <span class="gargoyle-crest" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="18" height="18"><path d="M12 2L4 7v6c0 5 3.4 9.7 8 11 4.6-1.3 8-6 8-11V7l-8-5zm0 4a3 3 0 110 6 3 3 0 010-6z" fill="currentColor"/></svg>
+          </span>
+          <span id="battle-wave" class="iron-badge">Wave 1/3</span>
+          <span id="battle-difficulty" class="iron-badge">Normal</span>
+          <span id="battle-phase" class="iron-badge phase-badge">自分のターン</span>
         </div>
         <div class="game-controls">
-          <button id="btn-battle-help" type="button" class="btn small-btn">ヘルプ (H)</button>
-          <button id="btn-battle-settings" type="button" class="btn small-btn">設定 (Esc)</button>
+          <button id="btn-battle-help" type="button" class="wood-btn small-btn">ヘルプ (H)</button>
+          <button id="btn-battle-settings" type="button" class="wood-btn small-btn">設定 (Esc)</button>
         </div>
       </div>
 
@@ -112,54 +136,120 @@
 
       <div id="enemy-arena" class="enemy-arena" aria-label="敵キャラクター一覧"></div>
       <div class="target-hint">単体攻撃ターゲット切替: ←/→ キー または 1〜9 キー / 敵カードをクリック</div>
+
+      <!-- Region 5 (Inside Game Screen): 古代羊皮紙のチャット形式ダイアログ -->
+      <section id="region-dialog" class="scroll-dialog" aria-label="戦闘チャットログ">
+        <div class="scroll-header">
+          <span class="scroll-title">戦記の羊皮紙 — 行動ログ</span>
+          <span class="wax-seal" aria-hidden="true" title="封蝋">
+            <svg viewBox="0 0 36 36" width="26" height="26">
+              <circle cx="18" cy="18" r="15" fill="#8f1d24" stroke="#5c0f14" stroke-width="2"/>
+              <circle cx="18" cy="18" r="10" fill="none" stroke="#d9777f" stroke-width="1" stroke-dasharray="2 2"/>
+              <path d="M18 11 L21 17 L18 25 L15 17 Z" fill="#e5a93c"/>
+            </svg>
+          </span>
+        </div>
+        <div id="battle-logs" class="battle-logs chat-feed" aria-live="polite"></div>
+      </section>
     </section>
 
-    <!-- Region 5 (Mid-Right): ダイアログ -->
-    <section id="region-dialog" class="panel panel-dialog">
-      <div class="panel-header">ダイアログ</div>
-      <div id="battle-logs" class="battle-logs" aria-live="polite"></div>
-    </section>
+    <!-- Region 6 (Bottom-Right): RPG HUD Overlay（金属HP/MPバー・マナオーブ・状態・インベントリグリッド） -->
+    <section id="region-player-status" class="stone-panel panel-player">
+      <div class="hud-left">
+        <div class="hud-bars">
+          <div class="stat-row">
+            <span class="stat-icon skull-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="18" height="18"><path d="M12 2C7.6 2 4 5.4 4 9.5c0 2.5 1.3 4.7 3.2 6.1V19a1 1 0 001 1h7.6a1 1 0 001-1v-3.4C18.7 14.2 20 12 20 9.5 20 5.4 16.4 2 12 2zm-2.5 9.5a1.5 1.5 0 110-3 1.5 1.5 0 010 3zm5 0a1.5 1.5 0 110-3 1.5 1.5 0 010 3z" fill="currentColor"/></svg>
+            </span>
+            <span class="stat-name">HP</span>
+            <div class="metallic-track">
+              <div id="player-hp-bar" class="stat-fill hp-fill"></div>
+            </div>
+            <span id="player-hp-text" class="stat-val">30 / 30</span>
+          </div>
+          <div class="stat-row">
+            <span class="stat-icon rune-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="18" height="18"><path d="M12 2l6 10-6 10-6-10 6-10z" fill="currentColor"/></svg>
+            </span>
+            <span class="stat-name">MP</span>
+            <div class="metallic-track">
+              <div id="player-mp-bar" class="stat-fill mp-fill"></div>
+            </div>
+            <span id="player-mp-text" class="stat-val">10 / 100</span>
+          </div>
+          <div class="player-statuses-row">
+            <span class="stat-name">状態</span>
+            <div id="player-statuses" class="status-badges"></div>
+          </div>
+        </div>
 
-    <!-- Region 6 (Bottom-Right): 自分のHP、MP、状態変化 -->
-    <section id="region-player-status" class="panel panel-player">
-      <div class="player-bars">
-        <div class="stat-row">
-          <span class="stat-name">HP</span>
-          <div class="stat-track">
-            <div id="player-hp-bar" class="stat-fill hp-fill"></div>
+        <div class="mana-orb-wrap" aria-label="マナオーブ">
+          <div class="mana-orb">
+            <div id="mana-orb-fill" class="mana-orb-fill"></div>
+            <div class="mana-orb-glass"></div>
+            <div id="mana-orb-value" class="mana-orb-value">10</div>
           </div>
-          <span id="player-hp-text" class="stat-val">30 / 30</span>
-        </div>
-        <div class="stat-row">
-          <span class="stat-name">MP</span>
-          <div class="stat-track">
-            <div id="player-mp-bar" class="stat-fill mp-fill"></div>
-          </div>
-          <span id="player-mp-text" class="stat-val">10 / 100</span>
-        </div>
-        <div class="player-statuses-row">
-          <span class="stat-name">状態</span>
-          <div id="player-statuses" class="status-badges"></div>
+          <span class="mana-orb-label">MANA</span>
         </div>
       </div>
-      <div class="skill-strip" aria-label="スキル早見表">
-        <div class="skill-chip"><b>vサイン</b>: 一刀両断 (MP0)</div>
-        <div class="skill-chip"><b>グー</b>: 正拳突き (MP0)</div>
-        <div class="skill-chip"><b>右指差し</b>: マジックショット (MP15)</div>
-        <div class="skill-chip"><b>交差</b>: ラブ&amp;ピース (MP30)</div>
-        <div class="skill-chip"><b>パー</b>: ガードフォーム (MP10)</div>
-        <div class="skill-chip"><b>電話</b>: 力だめ (MP0)</div>
-        <div class="skill-chip"><b>前指差し</b>: ヒーロースマッシュ (MP90)</div>
+
+      <!-- RPG Inventory Grid: 7 Skill Slots -->
+      <div id="skill-inventory-grid" class="skill-inventory-grid" aria-label="スキルインベントリ">
+        <div class="inv-slot" data-mp-cost="0" title="vサイン: 一刀両断 (単体100% / MP0)">
+          <img src="/assets/hand_sign/hand_peace.jpg" alt="vサイン">
+          <div class="inv-name">一刀両断</div>
+          <div class="inv-cost">MP 0</div>
+        </div>
+        <div class="inv-slot" data-mp-cost="0" title="グーパンチ: 正拳突き (単体140% / MP0)">
+          <img src="/assets/hand_sign/hand_punch.jpg" alt="グーパンチ">
+          <div class="inv-name">正拳突き</div>
+          <div class="inv-cost">MP 0</div>
+        </div>
+        <div class="inv-slot" data-mp-cost="15" title="右向き指差し: マジックショット (全体80% / MP15)">
+          <img src="/assets/hand_sign/hand_gun.jpg" alt="右向き指差し">
+          <div class="inv-name">マジック</div>
+          <div class="inv-cost">MP 15</div>
+        </div>
+        <div class="inv-slot" data-mp-cost="30" title="人差し指と親指交差: ラブ&ピース (HP+15・毒解除 / MP30)">
+          <img src="/assets/hand_sign/hand_heart.jpg" alt="交差">
+          <div class="inv-name">ラブ&amp;ピース</div>
+          <div class="inv-cost">MP 30</div>
+        </div>
+        <div class="inv-slot" data-mp-cost="10" title="手（パー）: ガードフォーム (DEF1.5倍 / MP10)">
+          <img src="/assets/hand_sign/hand_guard.jpg" alt="パー">
+          <div class="inv-name">ガード</div>
+          <div class="inv-cost">MP 10</div>
+        </div>
+        <div class="inv-slot" data-mp-cost="0" title="電話して: 力だめ (次1.8倍・MP+10 / MP0)">
+          <img src="/assets/hand_sign/hand_phone.jpg" alt="電話">
+          <div class="inv-name">力だめ</div>
+          <div class="inv-cost">MP 0</div>
+        </div>
+        <div class="inv-slot" data-mp-cost="90" title="前向き指差し: ヒーロースマッシュ (300%+70% / MP90)">
+          <img src="/assets/hand_sign/hand_smash.jpg" alt="前指差し">
+          <div class="inv-name">必殺技</div>
+          <div class="inv-cost">MP 90</div>
+        </div>
       </div>
     </section>
   </main>
 
-  <!-- Help Modal (Title & Battle) -->
+  <!-- Help Modal (RPG Inventory / Grimoire Window) -->
   <div id="modal-help" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="help-title">
-    <div class="card modal-card help-card">
+    <div class="parchment-window modal-card help-card">
+      <div class="ornate-corner tl"></div><div class="ornate-corner tr"></div>
+      <div class="ornate-corner bl"></div><div class="ornate-corner br"></div>
       <div class="modal-header">
-        <h2 id="help-title">操作方法・ハンドサイン一覧</h2>
-        <button id="btn-close-help" type="button" class="btn small-btn">閉じる (Esc)</button>
+        <div class="modal-title-wrap">
+          <span class="gold-coin-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="22" height="22">
+              <circle cx="12" cy="12" r="9" fill="#e5a93c" stroke="#8b5e14" stroke-width="2"/>
+              <path d="M12 7v10M9.5 10.5c0-1.1 1.1-2 2.5-2s2.5.9 2.5 2-1.1 1.8-2.5 2-2.5.9-2.5 2 1.1 2 2.5 2 2.5-.9 2.5-2" fill="none" stroke="#5c3a06" stroke-width="1.5"/>
+            </svg>
+          </span>
+          <h2 id="help-title" class="gothic-title">印の書 — ハンドサイン一覧</h2>
+        </div>
+        <button id="btn-close-help" type="button" class="wood-btn small-btn close-x-btn">閉じる (Esc)</button>
       </div>
       <div class="help-body">
         <p class="help-desc">
@@ -172,37 +262,43 @@
 
   <!-- Settings Modal -->
   <div id="modal-settings" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="settings-title">
-    <div class="card modal-card settings-card">
+    <div class="stone-card modal-card settings-card">
+      <div class="ornate-corner tl"></div><div class="ornate-corner tr"></div>
+      <div class="ornate-corner bl"></div><div class="ornate-corner br"></div>
       <div class="modal-header">
-        <h2 id="settings-title">設定</h2>
-        <button id="btn-close-settings" type="button" class="btn small-btn">戻る (Esc)</button>
+        <h2 id="settings-title" class="gothic-title">設定</h2>
+        <button id="btn-close-settings" type="button" class="wood-btn small-btn">戻る (Esc)</button>
       </div>
       <div class="settings-body">
-        <button id="btn-toggle-mute" type="button" class="btn secondary-btn">効果音: ON</button>
-        <button id="btn-settings-resume" type="button" class="btn primary-btn">戦闘に戻る</button>
-        <button id="btn-settings-title" type="button" class="btn danger-btn">タイトルへ戻る</button>
+        <button id="btn-toggle-mute" type="button" class="wood-btn">効果音: ON</button>
+        <button id="btn-settings-resume" type="button" class="wood-btn primary-wood-btn">戦闘に戻る</button>
+        <button id="btn-settings-title" type="button" class="wood-btn danger-wood-btn">タイトルへ戻る</button>
       </div>
     </div>
   </div>
 
   <!-- Camera Error Overlay -->
   <div id="overlay-camera-error" class="modal-backdrop hidden" role="alertdialog" aria-modal="true">
-    <div class="card modal-card error-card">
-      <h2>カメラエラー</h2>
+    <div class="stone-card modal-card error-card">
+      <div class="ornate-corner tl"></div><div class="ornate-corner tr"></div>
+      <div class="ornate-corner bl"></div><div class="ornate-corner br"></div>
+      <h2 class="gothic-title">カメラエラー</h2>
       <p id="camera-error-message" class="error-text"></p>
       <div class="modal-actions">
-        <button id="btn-retry-camera" type="button" class="btn primary-btn">再接続を試す</button>
-        <button id="btn-camera-error-title" type="button" class="btn secondary-btn">タイトルへ戻る</button>
+        <button id="btn-retry-camera" type="button" class="wood-btn primary-wood-btn">再接続を試す</button>
+        <button id="btn-camera-error-title" type="button" class="wood-btn">タイトルへ戻る</button>
       </div>
     </div>
   </div>
 
   <!-- Result Overlay (Win / Lose) -->
   <div id="overlay-result" class="modal-backdrop hidden" role="dialog" aria-modal="true">
-    <div class="card modal-card result-card">
-      <h2 id="result-title">勝利！</h2>
+    <div class="stone-card modal-card result-card">
+      <div class="ornate-corner tl"></div><div class="ornate-corner tr"></div>
+      <div class="ornate-corner bl"></div><div class="ornate-corner br"></div>
+      <h2 id="result-title" class="gothic-title">勝利！</h2>
       <p id="result-subtitle">すべての敵を倒しました！</p>
-      <button id="btn-result-title" type="button" class="btn primary-btn">タイトルへ戻る (Enter)</button>
+      <button id="btn-result-title" type="button" class="wood-btn primary-wood-btn">タイトルへ戻る (Enter)</button>
     </div>
   </div>
 
