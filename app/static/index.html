@@ -7,11 +7,114 @@
   <link rel="stylesheet" href="/static/style.css">
 </head>
 <body>
+  <!-- Shared Dark Fantasy SVG Defs, Procedural Filters & Custom Icons -->
+  <svg class="svg-defs" width="0" height="0" aria-hidden="true" focusable="false">
+    <defs>
+      <linearGradient id="grad-gold-metal" x1="0%" y1="0%" x2="100%" y2="100%">
+        <stop offset="0%" stop-color="#fff0be"/>
+        <stop offset="35%" stop-color="#d8a245"/>
+        <stop offset="70%" stop-color="#8b5a19"/>
+        <stop offset="100%" stop-color="#3c2308"/>
+      </linearGradient>
+      <linearGradient id="grad-crimson-metal" x1="0%" y1="0%" x2="100%" y2="100%">
+        <stop offset="0%" stop-color="#ff8a7a"/>
+        <stop offset="40%" stop-color="#c81e1e"/>
+        <stop offset="80%" stop-color="#6e0e14"/>
+        <stop offset="100%" stop-color="#2a0507"/>
+      </linearGradient>
+      <linearGradient id="grad-iron-metal" x1="0%" y1="0%" x2="0%" y2="100%">
+        <stop offset="0%" stop-color="#8f899e"/>
+        <stop offset="45%" stop-color="#484454"/>
+        <stop offset="85%" stop-color="#23202b"/>
+        <stop offset="100%" stop-color="#0f0d14"/>
+      </linearGradient>
+      <linearGradient id="grad-arcane-cyan" x1="0%" y1="0%" x2="100%" y2="100%">
+        <stop offset="0%" stop-color="#d6fcff"/>
+        <stop offset="40%" stop-color="#38d9ff"/>
+        <stop offset="85%" stop-color="#1d4ed8"/>
+        <stop offset="100%" stop-color="#0d1b4c"/>
+      </linearGradient>
+      <radialGradient id="grad-wax-red" cx="35%" cy="30%" r="70%">
+        <stop offset="0%" stop-color="#c92a35"/>
+        <stop offset="60%" stop-color="#7f131b"/>
+        <stop offset="100%" stop-color="#3b060a"/>
+      </radialGradient>
+
+      <!-- 1. Ornate Gothic Pointed Metal Corner Filigree -->
+      <symbol id="sym-gothic-corner" viewBox="0 0 36 36">
+        <path d="M1 34 L1 1 L34 1 L28 6 L11 6 L6 11 L6 28 Z" fill="url(#grad-iron-metal)" stroke="url(#grad-gold-metal)" stroke-width="1.2"/>
+        <path d="M2 2 L16 2 L12 6 L6 6 L6 12 L2 16 Z" fill="url(#grad-gold-metal)"/>
+        <path d="M10 10 L19 10 L14 14 L10 19 Z" fill="url(#grad-crimson-metal)" stroke="#f6d379" stroke-width="0.7"/>
+        <circle cx="7" cy="7" r="1.8" fill="#fff0be"/>
+        <path d="M20 3 L32 3 L26 6 L21 6 Z M3 20 L3 32 L6 26 L6 21 Z" fill="url(#grad-gold-metal)" opacity="0.8"/>
+      </symbol>
+
+      <!-- 4. Ornate Metallic Gauge End-Cap -->
+      <symbol id="sym-gauge-cap" viewBox="0 0 18 24">
+        <path d="M1 12 L7 2 L16 2 L14 6 L14 18 L16 22 L7 22 Z" fill="url(#grad-iron-metal)" stroke="url(#grad-gold-metal)" stroke-width="1.4"/>
+        <path d="M5 12 L9 6 L12 6 L10 12 L12 18 L9 18 Z" fill="url(#grad-gold-metal)"/>
+        <circle cx="8" cy="12" r="2" fill="url(#grad-crimson-metal)"/>
+      </symbol>
+
+      <!-- 3. Custom Dark Fantasy Icons -->
+      <symbol id="sym-skull-icon" viewBox="0 0 28 28">
+        <path d="M14 2 C7.8 2 4 6.2 4 11.4 C4 14.8 5.8 17.5 8 19.2 L8.5 24 L11 22.8 L12.5 25 L14 23 L15.5 25 L17 22.8 L19.5 24 L20 19.2 C22.2 17.5 24 14.8 24 11.4 C24 6.2 20.2 2 14 2 Z" fill="url(#grad-crimson-metal)" stroke="url(#grad-gold-metal)" stroke-width="1.4"/>
+        <polygon points="8.5,11 12.2,12.2 10.5,15 7.8,13.5" fill="#120406"/>
+        <polygon points="19.5,11 15.8,12.2 17.5,15 20.2,13.5" fill="#120406"/>
+        <polygon points="14,15 12.8,18.2 15.2,18.2" fill="#120406"/>
+      </symbol>
+
+      <symbol id="sym-rune-icon" viewBox="0 0 28 28">
+        <polygon points="14,1 25,14 14,27 3,14" fill="url(#grad-iron-metal)" stroke="url(#grad-gold-metal)" stroke-width="1.5"/>
+        <polygon points="14,4 21,14 14,24 7,14" fill="url(#grad-arcane-cyan)"/>
+        <polygon points="14,8 17.5,14 14,20 10.5,14" fill="#ffffff" opacity="0.65"/>
+      </symbol>
+
+      <symbol id="sym-gargoyle-crest" viewBox="0 0 64 40">
+        <path d="M4 30 C11 15, 20 8, 32 4 C44 8, 53 15, 60 30 L48 24 L40 34 L32 23 L24 34 L16 24 Z" fill="url(#grad-iron-metal)" stroke="url(#grad-gold-metal)" stroke-width="1.6"/>
+        <polygon points="32,8 37,18 32,26 27,18" fill="url(#grad-crimson-metal)" stroke="url(#grad-gold-metal)" stroke-width="1"/>
+        <circle cx="32" cy="17" r="2.5" fill="#fff0be"/>
+      </symbol>
+
+      <symbol id="sym-gauntlet-icon" viewBox="0 0 24 24">
+        <path d="M7 20 L6 12 L8 5 L10 5 L10 10 L11.5 3.5 L13.5 3.5 L13.5 10 L15 4.5 L17 4.5 L16.5 11 L18.5 7 L20 8 L17.5 16 L16 20 Z" fill="url(#grad-gold-metal)" stroke="#2c1907" stroke-width="1"/>
+        <rect x="6" y="18" width="11" height="3.5" rx="1" fill="url(#grad-crimson-metal)" stroke="url(#grad-gold-metal)" stroke-width="0.9"/>
+      </symbol>
+
+      <symbol id="sym-eye-icon" viewBox="0 0 24 24">
+        <path d="M2 12 C6 5.5, 18 5.5, 22 12 C18 18.5, 6 18.5, 2 12 Z" fill="url(#grad-iron-metal)" stroke="url(#grad-gold-metal)" stroke-width="1.4"/>
+        <circle cx="12" cy="12" r="4.2" fill="url(#grad-arcane-cyan)"/>
+        <polygon points="12,8.5 13.5,12 12,15.5 10.5,12" fill="#09101d"/>
+      </symbol>
+
+      <symbol id="sym-scroll-icon" viewBox="0 0 24 24">
+        <path d="M5 4 H19 C20.5 4 21 6 19.5 7 H18 V18 C18 19.5 16.5 21 15 21 H5 C3.5 21 3 19 4.5 18 H6 V7 C4.5 7 3.5 5.5 5 4 Z" fill="url(#grad-gold-metal)" stroke="#3c2308" stroke-width="1.2"/>
+        <line x1="8.5" y1="10" x2="15.5" y2="10" stroke="#3c2308" stroke-width="1.3"/>
+        <line x1="8.5" y1="13.5" x2="14.5" y2="13.5" stroke="#3c2308" stroke-width="1.3"/>
+      </symbol>
+
+      <symbol id="sym-coin-icon" viewBox="0 0 28 28">
+        <circle cx="14" cy="14" r="11.5" fill="url(#grad-gold-metal)" stroke="#4a2c08" stroke-width="1.5"/>
+        <circle cx="14" cy="14" r="8.2" fill="none" stroke="#fff0be" stroke-width="0.9" stroke-dasharray="2.5 1.8"/>
+        <polygon points="14,7 17.5,14 14,21 10.5,14" fill="url(#grad-crimson-metal)" stroke="#fff0be" stroke-width="0.7"/>
+      </symbol>
+
+      <symbol id="sym-wax-seal" viewBox="0 0 40 40">
+        <path d="M20 3 C24 2, 28 5, 32 7 C36 9, 38 14, 37 19 C38 24, 35 29, 31 33 C27 37, 22 38, 17 36 C12 38, 7 34, 5 29 C2 24, 3 18, 5 13 C7 8, 11 4, 16 4 Z" fill="url(#grad-wax-red)" stroke="#3d070b" stroke-width="1.5"/>
+        <circle cx="20" cy="20" r="11" fill="none" stroke="#f09c8a" stroke-width="1" stroke-dasharray="2.5 2"/>
+        <path d="M20 10 L23 19 L20 30 L17 19 Z" fill="url(#grad-gold-metal)"/>
+        <line x1="14" y1="18" x2="26" y2="18" stroke="url(#grad-gold-metal)" stroke-width="1.8"/>
+      </symbol>
+    </defs>
+  </svg>
+
   <!-- Startup Error Screen -->
   <section id="screen-startup-error" class="screen hidden" role="alert">
     <div class="stone-card center-card error-card">
-      <div class="ornate-corner tl"></div><div class="ornate-corner tr"></div>
-      <div class="ornate-corner bl"></div><div class="ornate-corner br"></div>
+      <svg class="gothic-corner tl" aria-hidden="true"><use href="#sym-gothic-corner"/></svg>
+      <svg class="gothic-corner tr" aria-hidden="true"><use href="#sym-gothic-corner"/></svg>
+      <svg class="gothic-corner bl" aria-hidden="true"><use href="#sym-gothic-corner"/></svg>
+      <svg class="gothic-corner br" aria-hidden="true"><use href="#sym-gothic-corner"/></svg>
       <h1 class="gothic-title">起動エラー</h1>
       <p class="subtitle">必要なアセットまたはデータファイルの読み込みに失敗しました。</p>
       <pre id="startup-error-message" class="error-box"></pre>
@@ -22,14 +125,13 @@
   <!-- Title Screen -->
   <section id="screen-title" class="screen">
     <div class="stone-card center-card title-card">
-      <div class="ornate-corner tl"></div><div class="ornate-corner tr"></div>
-      <div class="ornate-corner bl"></div><div class="ornate-corner br"></div>
+      <svg class="gothic-corner tl" aria-hidden="true"><use href="#sym-gothic-corner"/></svg>
+      <svg class="gothic-corner tr" aria-hidden="true"><use href="#sym-gothic-corner"/></svg>
+      <svg class="gothic-corner bl" aria-hidden="true"><use href="#sym-gothic-corner"/></svg>
+      <svg class="gothic-corner br" aria-hidden="true"><use href="#sym-gothic-corner"/></svg>
 
       <div class="crest-emblem" aria-hidden="true">
-        <svg viewBox="0 0 64 40" class="gargoyle-svg">
-          <path d="M8 28 C14 14, 22 10, 32 8 C42 10, 50 14, 56 28 L46 24 L38 30 L32 22 L26 30 L18 24 Z" fill="none" stroke="currentColor" stroke-width="2"/>
-          <circle cx="32" cy="18" r="4" fill="currentColor"/>
-        </svg>
+        <svg viewBox="0 0 64 40" width="84" height="52"><use href="#sym-gargoyle-crest"/></svg>
       </div>
       <div class="title-badge">HAND-SIGN DUNGEON RPG</div>
       <h1 class="game-title">Victory Sign</h1>
@@ -58,9 +160,15 @@
   <main id="screen-battle" class="battle-grid hidden">
     <!-- Region 1 (Top-Left): 手の見本のアイコン -->
     <section id="region-target-pose" class="stone-panel panel-target">
+      <svg class="gothic-corner tl" aria-hidden="true"><use href="#sym-gothic-corner"/></svg>
+      <svg class="gothic-corner tr" aria-hidden="true"><use href="#sym-gothic-corner"/></svg>
+      <svg class="gothic-corner bl" aria-hidden="true"><use href="#sym-gothic-corner"/></svg>
+      <svg class="gothic-corner br" aria-hidden="true"><use href="#sym-gothic-corner"/></svg>
       <div class="panel-header">
-        <span class="rune-dot"></span>
-        <span>手の見本アイコン</span>
+        <span class="header-title-with-icon">
+          <svg class="header-svg-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#sym-gauntlet-icon"/></svg>
+          <span>手の見本アイコン</span>
+        </span>
       </div>
       <div class="pose-box">
         <div class="iron-slot pose-slot">
@@ -76,9 +184,15 @@
 
     <!-- Region 2 (Mid-Left): 認識されたもののアイコン -->
     <section id="region-recognized-pose" class="stone-panel panel-recognized">
+      <svg class="gothic-corner tl" aria-hidden="true"><use href="#sym-gothic-corner"/></svg>
+      <svg class="gothic-corner tr" aria-hidden="true"><use href="#sym-gothic-corner"/></svg>
+      <svg class="gothic-corner bl" aria-hidden="true"><use href="#sym-gothic-corner"/></svg>
+      <svg class="gothic-corner br" aria-hidden="true"><use href="#sym-gothic-corner"/></svg>
       <div class="panel-header">
-        <span class="rune-dot arcane"></span>
-        <span>認識結果アイコン</span>
+        <span class="header-title-with-icon">
+          <svg class="header-svg-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#sym-eye-icon"/></svg>
+          <span>認識結果アイコン</span>
+        </span>
       </div>
       <div class="pose-box">
         <div class="iron-slot pose-slot">
@@ -98,8 +212,15 @@
 
     <!-- Region 3 (Bottom-Left): カメラ -->
     <section id="region-camera" class="stone-panel panel-camera">
+      <svg class="gothic-corner tl" aria-hidden="true"><use href="#sym-gothic-corner"/></svg>
+      <svg class="gothic-corner tr" aria-hidden="true"><use href="#sym-gothic-corner"/></svg>
+      <svg class="gothic-corner bl" aria-hidden="true"><use href="#sym-gothic-corner"/></svg>
+      <svg class="gothic-corner br" aria-hidden="true"><use href="#sym-gothic-corner"/></svg>
       <div class="panel-header">
-        <span><span class="rune-dot"></span> カメラ映像</span>
+        <span class="header-title-with-icon">
+          <svg class="header-svg-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#sym-eye-icon"/></svg>
+          <span>カメラ映像</span>
+        </span>
         <span id="camera-fps" class="fps-badge">0.0 FPS</span>
       </div>
       <div class="camera-frame">
@@ -109,10 +230,15 @@
 
     <!-- Region 4 (Top-Right): ゲーム画面（敵アリーナ＋チャット形式ダイアログ内包） -->
     <section id="region-game" class="stone-panel panel-game">
+      <svg class="gothic-corner tl" aria-hidden="true"><use href="#sym-gothic-corner"/></svg>
+      <svg class="gothic-corner tr" aria-hidden="true"><use href="#sym-gothic-corner"/></svg>
+      <svg class="gothic-corner bl" aria-hidden="true"><use href="#sym-gothic-corner"/></svg>
+      <svg class="gothic-corner br" aria-hidden="true"><use href="#sym-gothic-corner"/></svg>
+
       <div class="game-topbar">
         <div class="game-meta">
           <span class="gargoyle-crest" aria-hidden="true">
-            <svg viewBox="0 0 24 24" width="18" height="18"><path d="M12 2L4 7v6c0 5 3.4 9.7 8 11 4.6-1.3 8-6 8-11V7l-8-5zm0 4a3 3 0 110 6 3 3 0 010-6z" fill="currentColor"/></svg>
+            <svg viewBox="0 0 64 40" width="32" height="20"><use href="#sym-gargoyle-crest"/></svg>
           </span>
           <span id="battle-wave" class="iron-badge">Wave 1/3</span>
           <span id="battle-difficulty" class="iron-badge">Normal</span>
@@ -139,44 +265,62 @@
 
       <!-- Region 5 (Inside Game Screen): 古代羊皮紙のチャット形式ダイアログ -->
       <section id="region-dialog" class="scroll-dialog" aria-label="戦闘チャットログ">
+        <svg class="gothic-corner tl small-corner" aria-hidden="true"><use href="#sym-gothic-corner"/></svg>
+        <svg class="gothic-corner tr small-corner" aria-hidden="true"><use href="#sym-gothic-corner"/></svg>
+        <svg class="gothic-corner bl small-corner" aria-hidden="true"><use href="#sym-gothic-corner"/></svg>
+        <svg class="gothic-corner br small-corner" aria-hidden="true"><use href="#sym-gothic-corner"/></svg>
         <div class="scroll-header">
-          <span class="scroll-title">戦記の羊皮紙 — 行動ログ</span>
+          <span class="header-title-with-icon scroll-title">
+            <svg class="header-svg-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#sym-scroll-icon"/></svg>
+            <span>戦記の羊皮紙 — 行動ログ</span>
+          </span>
           <span class="wax-seal" aria-hidden="true" title="封蝋">
-            <svg viewBox="0 0 36 36" width="26" height="26">
-              <circle cx="18" cy="18" r="15" fill="#8f1d24" stroke="#5c0f14" stroke-width="2"/>
-              <circle cx="18" cy="18" r="10" fill="none" stroke="#d9777f" stroke-width="1" stroke-dasharray="2 2"/>
-              <path d="M18 11 L21 17 L18 25 L15 17 Z" fill="#e5a93c"/>
-            </svg>
+            <svg viewBox="0 0 40 40" width="28" height="28"><use href="#sym-wax-seal"/></svg>
           </span>
         </div>
         <div id="battle-logs" class="battle-logs chat-feed" aria-live="polite"></div>
       </section>
     </section>
 
-    <!-- Region 6 (Bottom-Right): RPG HUD Overlay（金属HP/MPバー・マナオーブ・状態・インベントリグリッド） -->
+    <!-- Region 6 (Bottom-Right): RPG HUD Overlay（金属キャップ付HP/MPバー・マナオーブ・額縁スキルグリッド） -->
     <section id="region-player-status" class="stone-panel panel-player">
+      <svg class="gothic-corner tl" aria-hidden="true"><use href="#sym-gothic-corner"/></svg>
+      <svg class="gothic-corner tr" aria-hidden="true"><use href="#sym-gothic-corner"/></svg>
+      <svg class="gothic-corner bl" aria-hidden="true"><use href="#sym-gothic-corner"/></svg>
+      <svg class="gothic-corner br" aria-hidden="true"><use href="#sym-gothic-corner"/></svg>
+
       <div class="hud-left">
         <div class="hud-bars">
           <div class="stat-row">
-            <span class="stat-icon skull-icon" aria-hidden="true">
-              <svg viewBox="0 0 24 24" width="18" height="18"><path d="M12 2C7.6 2 4 5.4 4 9.5c0 2.5 1.3 4.7 3.2 6.1V19a1 1 0 001 1h7.6a1 1 0 001-1v-3.4C18.7 14.2 20 12 20 9.5 20 5.4 16.4 2 12 2zm-2.5 9.5a1.5 1.5 0 110-3 1.5 1.5 0 010 3zm5 0a1.5 1.5 0 110-3 1.5 1.5 0 010 3z" fill="currentColor"/></svg>
+            <span class="stat-icon" aria-hidden="true">
+              <svg viewBox="0 0 28 28" width="22" height="22"><use href="#sym-skull-icon"/></svg>
             </span>
             <span class="stat-name">HP</span>
-            <div class="metallic-track">
-              <div id="player-hp-bar" class="stat-fill hp-fill"></div>
+            <div class="gauge-wrap">
+              <svg class="gauge-cap left" viewBox="0 0 18 24" aria-hidden="true"><use href="#sym-gauge-cap"/></svg>
+              <div class="metallic-track">
+                <div id="player-hp-bar" class="stat-fill hp-fill"></div>
+              </div>
+              <svg class="gauge-cap right" viewBox="0 0 18 24" aria-hidden="true"><use href="#sym-gauge-cap"/></svg>
             </div>
             <span id="player-hp-text" class="stat-val">30 / 30</span>
           </div>
+
           <div class="stat-row">
-            <span class="stat-icon rune-icon" aria-hidden="true">
-              <svg viewBox="0 0 24 24" width="18" height="18"><path d="M12 2l6 10-6 10-6-10 6-10z" fill="currentColor"/></svg>
+            <span class="stat-icon" aria-hidden="true">
+              <svg viewBox="0 0 28 28" width="22" height="22"><use href="#sym-rune-icon"/></svg>
             </span>
             <span class="stat-name">MP</span>
-            <div class="metallic-track">
-              <div id="player-mp-bar" class="stat-fill mp-fill"></div>
+            <div class="gauge-wrap">
+              <svg class="gauge-cap left" viewBox="0 0 18 24" aria-hidden="true"><use href="#sym-gauge-cap"/></svg>
+              <div class="metallic-track">
+                <div id="player-mp-bar" class="stat-fill mp-fill"></div>
+              </div>
+              <svg class="gauge-cap right" viewBox="0 0 18 24" aria-hidden="true"><use href="#sym-gauge-cap"/></svg>
             </div>
             <span id="player-mp-text" class="stat-val">10 / 100</span>
           </div>
+
           <div class="player-statuses-row">
             <span class="stat-name">状態</span>
             <div id="player-statuses" class="status-badges"></div>
@@ -193,7 +337,7 @@
         </div>
       </div>
 
-      <!-- RPG Inventory Grid: 7 Skill Slots -->
+      <!-- Thick Picture-Frame RPG Inventory Grid: 7 Skill Slots -->
       <div id="skill-inventory-grid" class="skill-inventory-grid" aria-label="スキルインベントリ">
         <div class="inv-slot" data-mp-cost="0" title="vサイン: 一刀両断 (単体100% / MP0)">
           <img src="/assets/hand_sign/hand_peace.jpg" alt="vサイン">
@@ -237,15 +381,14 @@
   <!-- Help Modal (RPG Inventory / Grimoire Window) -->
   <div id="modal-help" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="help-title">
     <div class="parchment-window modal-card help-card">
-      <div class="ornate-corner tl"></div><div class="ornate-corner tr"></div>
-      <div class="ornate-corner bl"></div><div class="ornate-corner br"></div>
+      <svg class="gothic-corner tl" aria-hidden="true"><use href="#sym-gothic-corner"/></svg>
+      <svg class="gothic-corner tr" aria-hidden="true"><use href="#sym-gothic-corner"/></svg>
+      <svg class="gothic-corner bl" aria-hidden="true"><use href="#sym-gothic-corner"/></svg>
+      <svg class="gothic-corner br" aria-hidden="true"><use href="#sym-gothic-corner"/></svg>
       <div class="modal-header">
         <div class="modal-title-wrap">
           <span class="gold-coin-icon" aria-hidden="true">
-            <svg viewBox="0 0 24 24" width="22" height="22">
-              <circle cx="12" cy="12" r="9" fill="#e5a93c" stroke="#8b5e14" stroke-width="2"/>
-              <path d="M12 7v10M9.5 10.5c0-1.1 1.1-2 2.5-2s2.5.9 2.5 2-1.1 1.8-2.5 2-2.5.9-2.5 2 1.1 2 2.5 2 2.5-.9 2.5-2" fill="none" stroke="#5c3a06" stroke-width="1.5"/>
-            </svg>
+            <svg viewBox="0 0 28 28" width="26" height="26"><use href="#sym-coin-icon"/></svg>
           </span>
           <h2 id="help-title" class="gothic-title">印の書 — ハンドサイン一覧</h2>
         </div>
@@ -263,8 +406,10 @@
   <!-- Settings Modal -->
   <div id="modal-settings" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="settings-title">
     <div class="stone-card modal-card settings-card">
-      <div class="ornate-corner tl"></div><div class="ornate-corner tr"></div>
-      <div class="ornate-corner bl"></div><div class="ornate-corner br"></div>
+      <svg class="gothic-corner tl" aria-hidden="true"><use href="#sym-gothic-corner"/></svg>
+      <svg class="gothic-corner tr" aria-hidden="true"><use href="#sym-gothic-corner"/></svg>
+      <svg class="gothic-corner bl" aria-hidden="true"><use href="#sym-gothic-corner"/></svg>
+      <svg class="gothic-corner br" aria-hidden="true"><use href="#sym-gothic-corner"/></svg>
       <div class="modal-header">
         <h2 id="settings-title" class="gothic-title">設定</h2>
         <button id="btn-close-settings" type="button" class="wood-btn small-btn">戻る (Esc)</button>
@@ -280,8 +425,10 @@
   <!-- Camera Error Overlay -->
   <div id="overlay-camera-error" class="modal-backdrop hidden" role="alertdialog" aria-modal="true">
     <div class="stone-card modal-card error-card">
-      <div class="ornate-corner tl"></div><div class="ornate-corner tr"></div>
-      <div class="ornate-corner bl"></div><div class="ornate-corner br"></div>
+      <svg class="gothic-corner tl" aria-hidden="true"><use href="#sym-gothic-corner"/></svg>
+      <svg class="gothic-corner tr" aria-hidden="true"><use href="#sym-gothic-corner"/></svg>
+      <svg class="gothic-corner bl" aria-hidden="true"><use href="#sym-gothic-corner"/></svg>
+      <svg class="gothic-corner br" aria-hidden="true"><use href="#sym-gothic-corner"/></svg>
       <h2 class="gothic-title">カメラエラー</h2>
       <p id="camera-error-message" class="error-text"></p>
       <div class="modal-actions">
@@ -294,8 +441,10 @@
   <!-- Result Overlay (Win / Lose) -->
   <div id="overlay-result" class="modal-backdrop hidden" role="dialog" aria-modal="true">
     <div class="stone-card modal-card result-card">
-      <div class="ornate-corner tl"></div><div class="ornate-corner tr"></div>
-      <div class="ornate-corner bl"></div><div class="ornate-corner br"></div>
+      <svg class="gothic-corner tl" aria-hidden="true"><use href="#sym-gothic-corner"/></svg>
+      <svg class="gothic-corner tr" aria-hidden="true"><use href="#sym-gothic-corner"/></svg>
+      <svg class="gothic-corner bl" aria-hidden="true"><use href="#sym-gothic-corner"/></svg>
+      <svg class="gothic-corner br" aria-hidden="true"><use href="#sym-gothic-corner"/></svg>
       <h2 id="result-title" class="gothic-title">勝利！</h2>
       <p id="result-subtitle">すべての敵を倒しました！</p>
       <button id="btn-result-title" type="button" class="wood-btn primary-wood-btn">タイトルへ戻る (Enter)</button>
