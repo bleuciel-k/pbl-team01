@@ -1,0 +1,120 @@
+{
+  "easy": [
+    {
+      "pattern_id": "easy_1",
+      "waves": [
+        ["slime_01", "slime_01"],
+        ["mummy_03"],
+        ["slime_01", "mummy_03", "slime_01"]
+      ]
+    },
+    {
+      "pattern_id": "easy_2",
+      "waves": [
+        ["ghost_02"],
+        ["slime_01", "slime_01", "slime_01"],
+        ["ghost_02", "ghost_02", "ghost_02"]
+      ]
+    },
+    {
+      "pattern_id": "easy_3",
+      "waves": [
+        ["ghost_02"],
+        ["slime_01", "ghost_02", "slime_01"],
+        ["zombie_04"]
+      ]
+    }
+  ],
+  "normal": [
+    {
+      "pattern_id": "normal_1",
+      "waves": [
+        ["mummy_03", "mummy_03", "mummy_03"],
+        ["ghost_knight_05", "ghost_knight_05"],
+        ["skeleton_10", "ghost_knight_05", "skeleton_10"]
+      ]
+    },
+    {
+      "pattern_id": "normal_2",
+      "waves": [
+        ["zombie_04", "zombie_04"],
+        ["mummy_03", "madman_06", "madman_06", "madman_06", "mummy_03"],
+        ["golem_07", "skeleton_10", "golem_07"]
+      ]
+    },
+    {
+      "pattern_id": "normal_3",
+      "waves": [
+        ["slime_01", "ghost_02", "mummy_03", "ghost_02", "slime_01"],
+        ["siren_11", "yukionna_08", "siren_11"],
+        ["ghost_knight_05", "yukionna_08", "siren_11"]
+      ]
+    },
+    {
+      "pattern_id": "normal_4",
+      "waves": [
+        ["mummy_03", "zombie_04", "ghost_02"],
+        ["siren_11", "madman_06", "siren_11", "madman_06", "siren_11"],
+        ["dracula_13"]
+      ]
+    }
+  ],
+  "hard": [
+    {
+      "pattern_id": "hard_1",
+      "waves": [
+        ["siren_11", "medusa_14", "reaper_12", "yukionna_08", "siren_11"],
+        ["zombie_04", "skeleton_10", "dread_angel_15", "ghost_knight_05", "slime_01"],
+        ["demon_king_17"]
+      ]
+    },
+    {
+      "pattern_id": "hard_2",
+      "waves": [
+        ["madman_06", "ghost_knight_05", "dracula_13", "ghost_knight_05", "skeleton_10"],
+        ["mummy_03", "siren_11", "dread_angel_15", "siren_11", "ghost_02"],
+        ["demon_king_17"]
+      ]
+    },
+    {
+      "pattern_id": "hard_3",
+      "waves": [
+        ["siren_11", "medusa_14", "dracula_13", "yukionna_08", "siren_11"],
+        ["ghost_02", "golem_07", "dread_angel_15", "golem_07", "slime_01"],
+        ["demon_king_17"]
+      ]
+    },
+    {
+      "pattern_id": "hard_4",
+      "waves": [
+        ["medusa_14", "madman_06", "dracula_13", "skeleton_10", "reaper_12"],
+        ["zombie_04", "skeleton_10", "salvation_demon_16", "goblin_09", "mummy_03"],
+        ["demon_king_17"]
+      ]
+    },
+    {
+      "pattern_id": "hard_5",
+      "waves": [
+        ["madman_06", "madman_06", "madman_06", "madman_06", "madman_06"],
+        ["mummy_03", "yukionna_08", "salvation_demon_16", "yukionna_08", "ghost_02"],
+        ["demon_king_17"]
+      ]
+    },
+    {
+      "pattern_id": "hard_6",
+      "waves": [
+        ["ghost_knight_05", "golem_07", "dracula_13", "golem_07", "ghost_knight_05"],
+        ["mummy_03", "reaper_12", "salvation_demon_16", "medusa_14", "ghost_02"],
+        ["demon_king_17"]
+      ]
+    },
+    {
+      "pattern_id": "hard_7",
+      "waves": [
+        ["medusa_14", "goblin_09", "dracula_13", "yukionna_08", "reaper_12"],
+        ["siren_11", "dread_angel_15", "salvation_demon_16", "skeleton_10"],
+        ["demon_king_17"]
+      ]
+    }
+  ]
+}
