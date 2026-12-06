@@ -11,7 +11,7 @@ import cv2
 import mediapipe as mp
 import numpy as np
 
-from app.models import AssetLoadError, CameraError, HoldState, PoseId
+from app.models import AssetLoadError, CameraError, HoldState, PoseId, PoseResult
 
 
 def _get_os_preferred_backend() -> int | None:
@@ -122,20 +122,30 @@ def _load_pose_templates(
             raise AssetLoadError(
                 f"Missing or empty template vectors for pose '{pose.value}' in {path}."
             )
-        arr = np.asarray(vectors, dtype=np.float32)
+        try:
+            arr = np.asarray(vectors, dtype=np.float32)
+        except (TypeError, ValueError) as exc:
+            raise AssetLoadError(
+                f"Invalid template vectors for pose '{pose.value}' in {path}: {exc}"
+            ) from exc
         if arr.ndim != 2 or arr.shape[1] != 63 or not np.all(np.isfinite(arr)):
             raise AssetLoadError(
                 f"Invalid template vector shape for pose '{pose.value}' in {path}."
             )
+        norms = np.linalg.norm(arr, axis=1, keepdims=True)
+        arr = np.where(norms > 1e-6, arr / np.maximum(norms, 1e-6), arr).astype(np.float32)
         templates[pose] = arr
 
-    default_threshold = float(payload.get("similarity_threshold", 0.85))
-    top_k = int(payload.get("top_k", 3))
+    try:
+        default_threshold = float(payload.get("similarity_threshold", 0.85))
+        top_k = int(payload.get("top_k", 3))
+    except (TypeError, ValueError) as exc:
+        raise AssetLoadError(f"Invalid pose template metadata in {path}: {exc}") from exc
     return templates, default_threshold, top_k
 
 
 class HandPoseClassifier:
-    """MediaPipe Hands landmark extractor and pose normalizer (DES-003)."""
+    """MediaPipe Hands landmark extractor and pose classifier (DES-003)."""
 
     _EPS = 1e-6
 
@@ -156,7 +166,7 @@ class HandPoseClassifier:
         self._hands = None
         try:
             self._hands = mp.solutions.hands.Hands(
-                static_image_mode=False,
+                static_image_mode=True,
                 max_num_hands=1,
                 min_detection_confidence=min_detection_confidence,
             )
@@ -185,14 +195,45 @@ class HandPoseClassifier:
 
         image_rgb = cv2.cvtColor(image_bgr, cv2.COLOR_BGR2RGB)
         results = self._hands.process(image_rgb)
-        if results is None or not getattr(results, "multi_hand_landmarks", None):
-            return None
+        if results is not None and getattr(results, "multi_hand_landmarks", None):
+            hand_landmarks = results.multi_hand_landmarks[0]
+            coords = np.array(
+                [[lm.x, lm.y, lm.z] for lm in hand_landmarks.landmark],
+                dtype=np.float32,
+            )
+        else:
+            # Fallback with border padding for hands close to frame edges/camera.
+            h, w = image_rgb.shape[:2]
+            pad_y = max(1, h // 4)
+            pad_x = max(1, w // 4)
+            padded_rgb = cv2.copyMakeBorder(
+                image_rgb,
+                pad_y,
+                pad_y,
+                pad_x,
+                pad_x,
+                cv2.BORDER_CONSTANT,
+                value=(0, 0, 0),
+            )
+            results = self._hands.process(padded_rgb)
+            if results is None or not getattr(results, "multi_hand_landmarks", None):
+                return None
 
-        hand_landmarks = results.multi_hand_landmarks[0]
-        coords = np.array(
-            [[lm.x, lm.y, lm.z] for lm in hand_landmarks.landmark],
-            dtype=np.float32,
-        )
+            ph, pw = padded_rgb.shape[:2]
+            scale_x = pw / float(w)
+            hand_landmarks = results.multi_hand_landmarks[0]
+            coords = np.array(
+                [
+                    [
+                        (lm.x * pw - pad_x) / float(w),
+                        (lm.y * ph - pad_y) / float(h),
+                        lm.z * scale_x,
+                    ]
+                    for lm in hand_landmarks.landmark
+                ],
+                dtype=np.float32,
+            )
+
         if coords.shape != (21, 3):
             raise ValueError(
                 f"Expected 21 hand landmarks of shape (21, 3), got {coords.shape}."
@@ -228,6 +269,41 @@ class HandPoseClassifier:
         if norm > HandPoseClassifier._EPS:
             vec = (vec / norm).astype(np.float32)
         return vec
+
+    def classify_frame(self, image_bgr: np.ndarray) -> PoseResult:
+        """Classify a BGR uint8 frame into one of the 10 poses or None (DES-003)."""
+        landmarks = self.extract_landmarks(image_bgr)
+        if landmarks is None:
+            return PoseResult(
+                pose_id=None,
+                similarity=0.0,
+                hand_detected=False,
+                landmarks=None,
+            )
+
+        vec_normal = self.normalize_landmarks(landmarks, flip_x=False)
+        vec_flipped = self.normalize_landmarks(landmarks, flip_x=True)
+
+        best_pose: PoseId | None = None
+        best_sim = -1.0
+        for pose, template_matrix in self._templates.items():
+            sim_normal = float(np.max(template_matrix @ vec_normal))
+            sim_flipped = float(np.max(template_matrix @ vec_flipped))
+            pose_sim = max(sim_normal, sim_flipped)
+            if pose_sim > best_sim:
+                best_sim = pose_sim
+                best_pose = pose
+
+        similarity = float(max(0.0, min(1.0, best_sim)))
+        matched_pose = (
+            best_pose if similarity >= self.similarity_threshold else None
+        )
+        return PoseResult(
+            pose_id=matched_pose,
+            similarity=similarity,
+            hand_detected=True,
+            landmarks=landmarks,
+        )
 
     def close(self) -> None:
         """Release MediaPipe Hands resources."""
