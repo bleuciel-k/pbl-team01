@@ -1,4 +1,4 @@
-"""Tests for app.web_app (T-012, T-013, T-014 / DES-009, DES-010).
+"""Tests for app.web_app (T-012, T-013, T-014, T-015 / DES-009, DES-010).
 
 Covers REQ-001 through REQ-006, REQ-008, REQ-009, NFR-001 through NFR-004.
 """
@@ -21,6 +21,7 @@ import numpy as np
 from app.battle_engine import BattleEngine
 from app.hand_recognizer import PoseHoldTracker
 from app.models import (
+    AssetLoadError,
     CameraError,
     Difficulty,
     GamePhase,
@@ -632,6 +633,78 @@ class TestBattleWebServerT014(unittest.TestCase):
                 data_dir=Path(tmp),
             )
             self.assertEqual(code, 1)
+
+
+class TestBrowserUIT015(unittest.TestCase):
+    """T-015: Static delivery and browser UI structure checks (DES-010)."""
+
+    def test_REQ_001_REQ_004_static_files_served_with_correct_content_types(self) -> None:
+        """REQ-001, REQ-004: GET /, /static/style.css, /static/app.js return 200 with expected MIME types."""
+        ctrl, _, _, _, _ = _make_controller()
+        ctrl.startup()
+        server = create_server(ctrl, host="127.0.0.1", port=0)
+        port = server.server_address[1]
+        thread = threading.Thread(
+            target=server.serve_forever,
+            kwargs={"poll_interval": 0.05},
+            daemon=True,
+        )
+        thread.start()
+        base_url = f"http://127.0.0.1:{port}"
+        try:
+            for path, expected_mime in (
+                ("/", "text/html"),
+                ("/static/style.css", "text/css"),
+                ("/static/app.js", "javascript"),
+            ):
+                with self.subTest(path=path):
+                    with urllib.request.urlopen(f"{base_url}{path}", timeout=3.0) as resp:
+                        self.assertEqual(resp.status, 200)
+                        self.assertIn(expected_mime, resp.headers.get("Content-Type", ""))
+                        self.assertGreater(len(resp.read()), 0)
+        finally:
+            server.shutdown()
+            server.server_close()
+            thread.join(timeout=2.0)
+
+    def test_REQ_001_to_REQ_009_ui_html_contains_required_screens_and_6_regions(self) -> None:
+        """REQ-001..REQ-009: index.html includes title, 6 battle regions, modals, and error/result overlays."""
+        static_dir = REPO_ROOT / "app" / "static"
+        html = (static_dir / "index.html").read_text(encoding="utf-8")
+        for marker in (
+            "Victory Sign",
+            "ゲーム開始",
+            "難易度設定",
+            "操作方法の確認",
+            "region-target-pose",
+            "region-recognized-pose",
+            "region-game",
+            "region-camera",
+            "region-dialog",
+            "region-player-status",
+            "modal-help",
+            "modal-settings",
+            "overlay-camera-error",
+            "overlay-result",
+            "screen-startup-error",
+        ):
+            self.assertIn(marker, html)
+
+    def test_REQ_001_to_REQ_009_ui_js_contains_api_endpoints_se_and_keyboard_bindings(self) -> None:
+        """REQ-001..REQ-009: app.js wires /api/state, /api/command, /video_feed, /assets/se/, and keyboard controls."""
+        static_dir = REPO_ROOT / "app" / "static"
+        js = (static_dir / "app.js").read_text(encoding="utf-8")
+        for marker in (
+            "/api/state",
+            "/api/command",
+            "/video_feed",
+            "/assets/se/",
+            "Enter",
+            "Escape",
+            "ArrowLeft",
+            "ArrowRight",
+        ):
+            self.assertIn(marker, js)
 
 
 if __name__ == "__main__":
