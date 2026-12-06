@@ -1,0 +1,639 @@
+:root {
+  --bg-dark: #0f172a;
+  --panel-bg: #1e293b;
+  --border: #334155;
+  --text: #f8fafc;
+  --muted: #94a3b8;
+  --accent: #38bdf8;
+  --success: #22c55e;
+  --warning: #f59e0b;
+  --danger: #ef4444;
+  --mp: #3b82f6;
+}
+
+* {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+body {
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Hiragino Sans", "Yu Gothic UI", sans-serif;
+  background: var(--bg-dark);
+  color: var(--text);
+  height: 100vh;
+  overflow: hidden;
+}
+
+.hidden {
+  display: none !important;
+}
+
+.screen {
+  height: 100vh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+}
+
+.card {
+  background: var(--panel-bg);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: 28px;
+  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.45);
+}
+
+.center-card {
+  width: min(560px, 100%);
+  text-align: center;
+}
+
+.title-badge {
+  display: inline-block;
+  font-size: 12px;
+  letter-spacing: 0.14em;
+  color: var(--accent);
+  border: 1px solid rgba(56, 189, 248, 0.4);
+  border-radius: 999px;
+  padding: 4px 12px;
+  margin-bottom: 12px;
+}
+
+.game-title {
+  font-size: 44px;
+  font-weight: 800;
+  margin-bottom: 8px;
+}
+
+.subtitle {
+  color: var(--muted);
+  margin-bottom: 24px;
+}
+
+.difficulty-panel {
+  background: rgba(15, 23, 42, 0.6);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 16px;
+  margin-bottom: 24px;
+}
+
+.panel-label {
+  font-size: 13px;
+  color: var(--muted);
+  margin-bottom: 10px;
+}
+
+.difficulty-buttons {
+  display: flex;
+  gap: 10px;
+  justify-content: center;
+  margin-bottom: 10px;
+}
+
+.diff-btn,
+.btn {
+  cursor: pointer;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 10px 18px;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--text);
+  background: #334155;
+  transition: background 0.15s, border-color 0.15s, transform 0.1s;
+}
+
+.diff-btn:hover,
+.btn:hover {
+  background: #475569;
+}
+
+.diff-btn.active {
+  background: #0284c7;
+  border-color: var(--accent);
+}
+
+.difficulty-current {
+  font-size: 14px;
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.title-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-bottom: 18px;
+}
+
+.primary-btn {
+  background: #0284c7;
+  border-color: var(--accent);
+}
+
+.primary-btn:hover {
+  background: #0369a1;
+}
+
+.danger-btn {
+  background: #b91c1c;
+  border-color: var(--danger);
+}
+
+.danger-btn:hover {
+  background: #991b1b;
+}
+
+.small-btn {
+  padding: 6px 12px;
+  font-size: 13px;
+}
+
+.hint {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.error-box {
+  background: rgba(127, 29, 29, 0.35);
+  border: 1px solid var(--danger);
+  border-radius: 8px;
+  padding: 14px;
+  text-align: left;
+  white-space: pre-wrap;
+  word-break: break-word;
+  margin-bottom: 16px;
+  font-size: 13px;
+}
+
+/* 6-Region Battle Grid matching UI.png */
+.battle-grid {
+  display: grid;
+  grid-template-columns: 26% 74%;
+  grid-template-rows: 36% 29% 35%;
+  grid-template-areas:
+    "target game"
+    "recognized dialog"
+    "camera player";
+  height: 100vh;
+  width: 100vw;
+  gap: 6px;
+  padding: 6px;
+  background: #020617;
+}
+
+.panel {
+  background: var(--panel-bg);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 8px 10px;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.panel-target {
+  grid-area: target;
+  background: #0b0f19;
+}
+
+.panel-recognized {
+  grid-area: recognized;
+  background: #2b1810;
+  border-color: #9a3412;
+}
+
+.panel-camera {
+  grid-area: camera;
+  background: #0c2438;
+  border-color: #0369a1;
+}
+
+.panel-game {
+  grid-area: game;
+  background: #082f49;
+  border-color: #0284c7;
+}
+
+.panel-dialog {
+  grid-area: dialog;
+  background: #0b2919;
+  border-color: #15803d;
+}
+
+.panel-player {
+  grid-area: player;
+  background: #3b103f;
+  border-color: #a21caf;
+  justify-content: space-between;
+}
+
+.panel-header {
+  font-size: 12px;
+  font-weight: 700;
+  color: #cbd5e1;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 6px;
+  flex-shrink: 0;
+}
+
+.pose-box {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 0;
+}
+
+.pose-img {
+  max-height: 62%;
+  max-width: 85%;
+  object-fit: contain;
+  border-radius: 8px;
+  border: 2px solid rgba(255, 255, 255, 0.25);
+  background: #0f172a;
+}
+
+.pose-placeholder {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  color: var(--muted);
+  font-size: 13px;
+  gap: 4px;
+}
+
+.pose-label {
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.hold-meter {
+  width: 86%;
+  height: 10px;
+  background: rgba(0, 0, 0, 0.45);
+  border-radius: 999px;
+  overflow: hidden;
+}
+
+.hold-bar {
+  height: 100%;
+  width: 0%;
+  background: linear-gradient(90deg, #f59e0b, #22c55e);
+  transition: width 0.08s linear;
+}
+
+.hold-text {
+  font-size: 11px;
+  color: #fde68a;
+}
+
+.camera-frame {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: #000;
+  border-radius: 6px;
+  overflow: hidden;
+  min-height: 0;
+}
+
+#camera-stream {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.fps-badge {
+  font-size: 11px;
+  color: var(--accent);
+}
+
+.game-topbar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 6px;
+  flex-shrink: 0;
+}
+
+.game-meta,
+.game-controls {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+
+.meta-badge {
+  background: rgba(15, 23, 42, 0.75);
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  border-radius: 6px;
+  padding: 4px 8px;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.phase-badge {
+  color: #fde047;
+}
+
+.dodge-timer-wrap {
+  background: rgba(127, 29, 29, 0.55);
+  border: 1px solid var(--danger);
+  border-radius: 6px;
+  padding: 6px 10px;
+  margin-bottom: 6px;
+  flex-shrink: 0;
+}
+
+.dodge-timer-header {
+  display: flex;
+  justify-content: space-between;
+  font-size: 13px;
+  font-weight: 700;
+  margin-bottom: 4px;
+}
+
+.dodge-timer-track {
+  height: 8px;
+  background: rgba(0, 0, 0, 0.45);
+  border-radius: 999px;
+  overflow: hidden;
+}
+
+.dodge-timer-bar {
+  height: 100%;
+  width: 100%;
+  background: #ef4444;
+  transition: width 0.08s linear;
+}
+
+.enemy-arena {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  overflow-x: auto;
+  min-height: 0;
+}
+
+.enemy-card {
+  background: rgba(15, 23, 42, 0.8);
+  border: 2px solid var(--border);
+  border-radius: 10px;
+  padding: 8px;
+  width: 145px;
+  text-align: center;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.enemy-card.selected {
+  border-color: #facc15;
+  box-shadow: 0 0 12px rgba(250, 204, 21, 0.45);
+}
+
+.enemy-card.dead {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.enemy-img {
+  height: 68px;
+  max-width: 100%;
+  object-fit: contain;
+}
+
+.enemy-name {
+  font-size: 13px;
+  font-weight: 700;
+  margin: 4px 0;
+}
+
+.enemy-hp-track {
+  height: 8px;
+  background: #0f172a;
+  border-radius: 999px;
+  overflow: hidden;
+  margin-bottom: 3px;
+}
+
+.enemy-hp-fill {
+  height: 100%;
+  background: var(--success);
+}
+
+.enemy-hp-text {
+  font-size: 11px;
+  color: #cbd5e1;
+}
+
+.target-hint {
+  font-size: 11px;
+  color: #bae6fd;
+  text-align: center;
+  margin-top: 4px;
+  flex-shrink: 0;
+}
+
+.battle-logs {
+  flex: 1;
+  overflow-y: auto;
+  font-size: 13px;
+  line-height: 1.5;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.log-entry {
+  padding: 2px 4px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.player-bars {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.stat-row,
+.player-statuses-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.stat-name {
+  width: 38px;
+  font-weight: 700;
+  font-size: 14px;
+}
+
+.stat-track {
+  flex: 1;
+  height: 16px;
+  background: rgba(0, 0, 0, 0.45);
+  border-radius: 999px;
+  overflow: hidden;
+}
+
+.stat-fill {
+  height: 100%;
+  transition: width 0.2s;
+}
+
+.hp-fill {
+  background: var(--success);
+}
+
+.mp-fill {
+  background: var(--mp);
+}
+
+.stat-val {
+  width: 78px;
+  text-align: right;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.status-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.status-badge {
+  font-size: 11px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.8);
+  border: 1px solid rgba(255, 255, 255, 0.25);
+}
+
+.status-badge.charge {
+  border-color: #facc15;
+  color: #fde047;
+}
+
+.skill-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.skill-chip {
+  font-size: 11px;
+  background: rgba(15, 23, 42, 0.65);
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  border-radius: 6px;
+  padding: 3px 7px;
+}
+
+/* Modals & Overlays */
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(2, 6, 23, 0.8);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  z-index: 100;
+}
+
+.modal-card {
+  width: min(760px, 100%);
+  max-height: 90vh;
+  overflow-y: auto;
+}
+
+.settings-card,
+.result-card,
+.error-card {
+  width: min(440px, 100%);
+  text-align: center;
+}
+
+.modal-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 14px;
+}
+
+.help-desc {
+  font-size: 13px;
+  color: #cbd5e1;
+  margin-bottom: 14px;
+  line-height: 1.5;
+}
+
+.help-pose-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+  gap: 10px;
+}
+
+.help-pose-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  background: rgba(15, 23, 42, 0.7);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 8px;
+}
+
+.help-pose-item img {
+  width: 48px;
+  height: 48px;
+  object-fit: cover;
+  border-radius: 6px;
+}
+
+.help-pose-item .pose-title {
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.help-pose-item .pose-sub {
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.settings-body,
+.modal-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 14px;
+}
+
+.error-text {
+  color: #fca5a5;
+  margin: 12px 0;
+}
+
+#result-title {
+  font-size: 32px;
+  margin-bottom: 8px;
+}
+
+#result-subtitle {
+  color: var(--muted);
+  margin-bottom: 18px;
+}
