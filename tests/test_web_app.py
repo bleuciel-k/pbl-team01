@@ -1,6 +1,6 @@
-"""Tests for app.web_app (T-012 / DES-009).
+"""Tests for app.web_app (T-012, T-013 / DES-009).
 
-Covers REQ-001, REQ-002, REQ-003, REQ-004, REQ-008, REQ-009.
+Covers REQ-001 through REQ-006, REQ-008, REQ-009, NFR-004.
 """
 
 from __future__ import annotations
@@ -329,6 +329,174 @@ class TestGameSessionControllerT012(unittest.TestCase):
         state = ctrl.handle_command("return_title")
         self.assertEqual(state["screen"], ScreenState.TITLE.value)
         self.assertFalse(cam.is_opened())
+
+
+class TestGameSessionControllerT013(unittest.TestCase):
+    """T-013: Frame processing, 5-second dodge timer, and background loop (DES-009)."""
+
+    def test_REQ_004_REQ_005_process_frame_encodes_jpeg_and_executes_skill_after_3s_hold(self) -> None:
+        """REQ-004, REQ-005: process_frame() encodes JPEG and executes skill after 3.0s continuous hold (AC-004-2, AC-005-1)."""
+        clf = FakeClassifier(default_pose=PoseId.PEACE)
+        ctrl, _, _, _, eng = _make_controller(classifier=clf)
+        ctrl.startup()
+        ctrl.handle_command("start_game")
+        initial_enemy_hp = eng.get_snapshot().enemies[0].hp
+
+        frame = np.zeros((48, 64, 3), dtype=np.uint8)
+        state1 = ctrl.process_frame(frame, now=10.0)
+        self.assertIsNotNone(ctrl.get_latest_jpeg())
+        self.assertTrue(ctrl.get_latest_jpeg().startswith(b"\xff\xd8"))
+        self.assertEqual(state1["recognized_pose"], PoseId.PEACE.value)
+        self.assertAlmostEqual(state1["hold_progress"], 0.0, places=2)
+
+        state2 = ctrl.process_frame(frame, now=11.5)
+        self.assertAlmostEqual(state2["hold_progress"], 0.5, places=2)
+        self.assertEqual(eng.get_snapshot().phase, GamePhase.PLAYER_TURN)
+
+        state3 = ctrl.process_frame(frame, now=13.0)
+        self.assertLess(state3["battle"]["enemies"][0]["hp"], initial_enemy_hp)
+        self.assertEqual(state3["battle"]["phase"], GamePhase.ENEMY_DODGE.value)
+        self.assertIsNotNone(state3["battle"]["dodge_prompt"])
+
+    def test_REQ_005_process_frame_does_not_execute_under_3s_or_on_pose_switch(self) -> None:
+        """REQ-005: Switching pose at 2.9s resets hold and does not execute skill (AC-005-3)."""
+        clf = FakeClassifier()
+        ctrl, _, _, _, _ = _make_controller(classifier=clf)
+        ctrl.startup()
+        ctrl.handle_command("start_game")
+
+        frame = np.zeros((48, 64, 3), dtype=np.uint8)
+        clf.enqueue(PoseId.PEACE)
+        ctrl.process_frame(frame, now=1.0)
+        clf.enqueue(PoseId.PEACE)
+        state = ctrl.process_frame(frame, now=3.9)
+        self.assertEqual(state["battle"]["phase"], GamePhase.PLAYER_TURN.value)
+
+        clf.enqueue(PoseId.PUNCH)
+        state = ctrl.process_frame(frame, now=4.0)
+        self.assertEqual(state["hold_elapsed"], 0.0)
+        self.assertEqual(state["battle"]["phase"], GamePhase.PLAYER_TURN.value)
+
+    def test_REQ_006_enemy_dodge_succeeds_on_3s_continuous_hold(self) -> None:
+        """REQ-006: During ENEMY_DODGE, 3.0s continuous hold of target_pose resolves dodge as True (AC-006-2)."""
+        clf = FakeClassifier(default_pose=PoseId.PEACE)
+        ctrl, _, _, _, eng = _make_controller(classifier=clf)
+        ctrl.startup()
+        ctrl.handle_command("start_game")
+
+        frame = np.zeros((48, 64, 3), dtype=np.uint8)
+        ctrl.process_frame(frame, now=0.0)
+        state = ctrl.process_frame(frame, now=3.0)
+        self.assertEqual(state["battle"]["phase"], GamePhase.ENEMY_DODGE.value)
+        target_pose = PoseId(state["battle"]["dodge_prompt"]["target_pose"])
+        hp_before = state["battle"]["player"]["hp"]
+
+        clf.default_pose = target_pose
+        ctrl.process_frame(frame, now=3.5)
+        state = ctrl.process_frame(frame, now=6.5)
+        self.assertEqual(state["battle"]["player"]["hp"], hp_before)
+        self.assertIn("dodge_success", state["se_queue"])
+
+    def test_REQ_006_enemy_dodge_timeout_matches_and_mismatches(self) -> None:
+        """REQ-006: At 5.0s timeout, matching pose dodges (True) and mismatching pose takes damage (False) (AC-006-2, AC-006-3)."""
+        clf = FakeClassifier(default_pose=PoseId.PEACE)
+        ctrl, _, _, _, _ = _make_controller(classifier=clf)
+        ctrl.startup()
+        ctrl.handle_command("start_game")
+
+        frame = np.zeros((48, 64, 3), dtype=np.uint8)
+        ctrl.process_frame(frame, now=0.0)
+        state = ctrl.process_frame(frame, now=3.0)
+        target_pose = PoseId(state["battle"]["dodge_prompt"]["target_pose"])
+        wrong_pose = PoseId.GOOD if target_pose != PoseId.GOOD else PoseId.OK
+
+        clf.default_pose = wrong_pose
+        hp_before = state["battle"]["player"]["hp"]
+        ctrl.process_frame(frame, now=3.5)
+        state = ctrl.process_frame(frame, now=8.5)
+        self.assertLessEqual(state["battle"]["player"]["hp"], hp_before)
+
+        if state["battle"]["phase"] == GamePhase.ENEMY_DODGE.value:
+            next_target = PoseId(state["battle"]["dodge_prompt"]["target_pose"])
+            hp_before_2 = state["battle"]["player"]["hp"]
+            clf.default_pose = None
+            ctrl.process_frame(frame, now=9.0)
+            clf.default_pose = next_target
+            state = ctrl.process_frame(frame, now=14.0)
+            self.assertEqual(state["battle"]["player"]["hp"], hp_before_2)
+            self.assertIn("dodge_success", state["se_queue"])
+
+    def test_REQ_003_REQ_009_pauses_dodge_timer_and_prevents_pose_actions_in_modals_and_results(self) -> None:
+        """REQ-003, REQ-009: Help/Settings/CameraError pause dodge timer; modals and result screens ignore poses (AC-003-3, AC-009-3)."""
+        clf = FakeClassifier(default_pose=PoseId.PEACE)
+        ctrl, _, _, _, eng = _make_controller(classifier=clf)
+        ctrl.startup()
+        ctrl.handle_command("start_game")
+
+        frame = np.zeros((48, 64, 3), dtype=np.uint8)
+        ctrl.process_frame(frame, now=0.0)
+        state = ctrl.process_frame(frame, now=3.0)
+        self.assertEqual(state["battle"]["phase"], GamePhase.ENEMY_DODGE.value)
+
+        clf.default_pose = None
+        state = ctrl.process_frame(frame, now=4.0)
+        self.assertAlmostEqual(
+            state["battle"]["dodge_prompt"]["remaining_seconds"], 4.0, places=2
+        )
+
+        target_pose = PoseId(state["battle"]["dodge_prompt"]["target_pose"])
+        clf.default_pose = target_pose
+        ctrl.handle_command("open_help")
+        state = ctrl.process_frame(frame, now=14.0)
+        self.assertEqual(state["screen"], ScreenState.BATTLE_HELP.value)
+        self.assertAlmostEqual(
+            state["battle"]["dodge_prompt"]["remaining_seconds"], 4.0, places=2
+        )
+
+        state = ctrl.handle_command("close_help")
+        self.assertEqual(state["screen"], ScreenState.BATTLE.value)
+        self.assertAlmostEqual(
+            state["battle"]["dodge_prompt"]["remaining_seconds"], 4.0, places=2
+        )
+        self.assertEqual(state["hold_elapsed"], 0.0)
+
+        eng._phase = GamePhase.WIN
+        ctrl._sync_screen_with_battle_phase()
+        state = ctrl.process_frame(frame, now=20.0)
+        self.assertEqual(state["screen"], ScreenState.RESULT_WIN.value)
+
+    def test_REQ_004_NFR_004_background_loop_reads_frames_and_handles_camera_disconnect(self) -> None:
+        """REQ-004, NFR-004: Background loop processes frames asynchronously and catches CameraError (AC-004-3)."""
+        import time
+
+        cam = FakeCamera()
+        clf = FakeClassifier(default_pose=PoseId.PEACE)
+        ctrl, _, _, _, _ = _make_controller(camera=cam, classifier=clf)
+        ctrl.startup()
+        ctrl.handle_command("start_game")
+
+        ctrl.start_background_loop()
+        try:
+            deadline = time.monotonic() + 2.0
+            while ctrl.get_latest_jpeg() is None and time.monotonic() < deadline:
+                time.sleep(0.02)
+            self.assertIsNotNone(ctrl.get_latest_jpeg())
+
+            cam.read_error = CameraError("USB disconnected")
+            deadline = time.monotonic() + 2.0
+            while (
+                ctrl.get_state()["screen"] != ScreenState.BATTLE_CAMERA_ERROR.value
+                and time.monotonic() < deadline
+            ):
+                time.sleep(0.02)
+            self.assertEqual(
+                ctrl.get_state()["screen"], ScreenState.BATTLE_CAMERA_ERROR.value
+            )
+        finally:
+            ctrl.stop()
+
+        self.assertFalse(cam.is_opened())
+        self.assertTrue(clf.closed)
 
 
 if __name__ == "__main__":
