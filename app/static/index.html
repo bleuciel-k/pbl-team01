@@ -7,9 +7,9 @@
   <link rel="stylesheet" href="/static/style.css">
 </head>
 <body>
-  <!-- Live pixelcore WebGL2 medieval dungeon backdrop -->
-  <canvas id="dungeon-bg-canvas" width="480" height="270" aria-hidden="true"></canvas>
-  <div class="dungeon-vignette" aria-hidden="true"></div>
+  <video id="background-video" autoplay muted loop playsinline aria-hidden="true">
+    <source src="/static/VictorySign_background.mp4" type="video/mp4">
+  </video>
 
   <!-- Startup Error Screen -->
   <section id="screen-startup-error" class="screen hidden" role="alert">
@@ -229,7 +229,6 @@
     </div>
   </div>
 
-  <script type="module" src="/static/dungeon-bg.js"></script>
   <script src="/static/vfx-player.js"></script>
   <script src="/static/app.js"></script>
 </body>

@@ -7,6 +7,7 @@ from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import mimetypes
+import re
 import sys
 import threading
 import time
@@ -775,6 +776,8 @@ def _guess_content_type(path: Path) -> str:
         return "image/png"
     if suffix == ".wav":
         return "audio/wav"
+    if suffix == ".mp4":
+        return "video/mp4"
     guessed, _ = mimetypes.guess_type(str(path))
     return guessed or "application/octet-stream"
 
@@ -816,11 +819,14 @@ class _BattleRequestHandler(BaseHTTPRequestHandler):
         body: bytes,
         *,
         cache_control: str = "no-cache",
+        headers: dict[str, str] | None = None,
     ) -> None:
         self.send_response(status)
         self.send_header("Content-Type", content_type)
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", cache_control)
+        for name, value in (headers or {}).items():
+            self.send_header(name, value)
         self.end_headers()
         self.wfile.write(body)
 
@@ -848,11 +854,41 @@ class _BattleRequestHandler(BaseHTTPRequestHandler):
                 {"error": "Failed to read file"},
             )
             return
+        content_type = _guess_content_type(file_path)
+        if content_type == "video/mp4":
+            self._send_video(data, content_type)
+        else:
+            self._send_bytes(HTTPStatus.OK, content_type, data)
+
+    def _send_video(self, data: bytes, content_type: str) -> None:
+        # Browsers can request a byte range when loading or seeking a video.
+        headers = {"Accept-Ranges": "bytes"}
+        requested = re.fullmatch(
+            r"bytes=([0-9]{0,20})-([0-9]{0,20})", self.headers.get("Range", "")
+        )
+        if requested is None or not any(requested.groups()):
+            self._send_bytes(HTTPStatus.OK, content_type, data, headers=headers)
+            return
+
+        first, last = requested.groups()
+        size = len(data)
+        if first:
+            start = int(first)
+            end = min(int(last), size - 1) if last else size - 1
+        else:
+            start = max(0, size - int(last))
+            end = size - 1
+
+        if start > end:
+            headers["Content-Range"] = f"bytes */{size}"
+            self._send_bytes(
+                HTTPStatus.REQUESTED_RANGE_NOT_SATISFIABLE, content_type, b"", headers=headers
+            )
+            return
+
+        headers["Content-Range"] = f"bytes {start}-{end}/{size}"
         self._send_bytes(
-            HTTPStatus.OK,
-            _guess_content_type(file_path),
-            data,
-            cache_control="no-cache",
+            HTTPStatus.PARTIAL_CONTENT, content_type, data[start : end + 1], headers=headers
         )
 
     def do_GET(self) -> None:  # noqa: N802
