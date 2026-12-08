@@ -1,0 +1,48 @@
+name: Build Standalone Executables
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - "v*"
+
+jobs:
+  build-macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install "mediapipe<0.10.30" opencv-python numpy pyinstaller
+      - name: Build macOS executable
+        run: pyinstaller --clean --noconfirm packaging/victory_sign.spec
+      - name: Upload macOS artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: VictorySign-macOS
+          path: |
+            dist/VictorySign
+            dist/VictorySign.app
+
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install "mediapipe<0.10.30" opencv-python numpy pyinstaller
+      - name: Build Windows executable
+        run: pyinstaller --clean --noconfirm packaging\victory_sign.spec
+      - name: Upload Windows artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: VictorySign-Windows
+          path: dist/VictorySign.exe

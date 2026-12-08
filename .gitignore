@@ -8,3 +8,6 @@ __pycache__/
 data/test_images/*
 !data/test_images/.gitkeep
 test_images.zip
+
+build/
+dist/

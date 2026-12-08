@@ -774,6 +774,19 @@ class TestBattleWebServerT014(unittest.TestCase):
             )
             self.assertEqual(code, 1)
 
+    def test_REQ_001_NFR_003_resolve_resource_root_supports_frozen_meipass(self) -> None:
+        """REQ-001, NFR-003: _resolve_resource_root uses sys._MEIPASS when frozen and repo root otherwise."""
+        import sys
+        from unittest.mock import patch
+        from app.web_app import _resolve_resource_root
+
+        self.assertEqual(_resolve_resource_root(), REPO_ROOT)
+        with tempfile.TemporaryDirectory() as tmp:
+            with patch.object(sys, "frozen", True, create=True), patch.object(
+                sys, "_MEIPASS", tmp, create=True
+            ):
+                self.assertEqual(_resolve_resource_root(), Path(tmp))
+
 
 class TestBrowserUIT015(unittest.TestCase):
     """T-015: Static delivery and browser UI structure checks (DES-010)."""

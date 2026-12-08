@@ -948,13 +948,21 @@ class _BattleRequestHandler(BaseHTTPRequestHandler):
         self._send_json(HTTPStatus.OK, updated_state)
 
 
+def _resolve_resource_root() -> Path:
+    """Resolve the repository/bundle root for static and data assets (NFR-003)."""
+    meipass = getattr(sys, "_MEIPASS", None)
+    if getattr(sys, "frozen", False) and meipass:
+        return Path(meipass)
+    return Path(__file__).resolve().parent.parent
+
+
 def create_server(
     controller: GameSessionController,
     host: str = "127.0.0.1",
     port: int = 8000,
 ) -> BattleWebServer:
     """Create and bind a ThreadingHTTPServer for Victory Sign (DES-010)."""
-    static_dir = Path(__file__).resolve().parent / "static"
+    static_dir = _resolve_resource_root() / "app" / "static"
     return BattleWebServer(
         (host, port),
         _BattleRequestHandler,
@@ -975,7 +983,7 @@ def run_app(
     resolved_data_dir = (
         Path(data_dir)
         if data_dir is not None
-        else Path(__file__).resolve().parent.parent / "data"
+        else _resolve_resource_root() / "data"
     )
     controller = GameSessionController(resolved_data_dir)
     if not controller.startup():
