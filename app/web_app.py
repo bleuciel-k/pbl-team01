@@ -52,6 +52,8 @@ class GameSessionController:
             data_loader if data_loader is not None else BattleDataLoader(self.data_dir)
         )
         self._camera: CameraCapture | None = camera
+        self._camera_injected: bool = camera is not None
+        self._camera_index: int = 0
         self._classifier: HandPoseClassifier | None = classifier
         self._tracker: PoseHoldTracker = (
             tracker if tracker is not None else PoseHoldTracker(hold_seconds=3.0)
@@ -77,6 +79,8 @@ class GameSessionController:
 
         self._se_seq: int = 0
         self._se_events: deque[dict[str, Any]] = deque(maxlen=64)
+        self._vfx_seq: int = 0
+        self._vfx_events: deque[dict[str, Any]] = deque(maxlen=32)
 
         self._dodge_remaining_seconds: float | None = None
         self._dodge_last_timestamp: float | None = None
@@ -98,7 +102,7 @@ class GameSessionController:
                         self.data_dir / "pose_templates.json"
                     )
                 if self._camera is None:
-                    self._camera = CameraCapture()
+                    self._camera = CameraCapture(device_index=self._camera_index)
             except AssetLoadError as exc:
                 self._screen = ScreenState.STARTUP_ERROR
                 self._error_message = str(exc)
@@ -112,6 +116,93 @@ class GameSessionController:
         for name in sound_events:
             self._se_seq += 1
             self._se_events.append({"id": self._se_seq, "name": name})
+
+    def _enqueue_vfx(
+        self,
+        effect: str,
+        target_type: str,
+        target_id: str | None = None,
+        *,
+        hit: bool = True,
+    ) -> None:
+        self._vfx_seq += 1
+        self._vfx_events.append(
+            {
+                "id": self._vfx_seq,
+                "effect": effect,
+                "target_type": target_type,
+                "target_id": target_id,
+                "hit": hit,
+            }
+        )
+
+    def _execute_player_pose_with_vfx(self, pose_id: PoseId, now: float) -> None:
+        if self._engine is None:
+            return
+        before_snap = self._engine.get_snapshot()
+        before_hp = {e.instance_id: e.hp for e in before_snap.enemies}
+        alive_before = [e.instance_id for e in before_snap.enemies if e.alive]
+        selected_id: str | None = None
+        if 0 <= before_snap.selected_target_index < len(before_snap.enemies):
+            selected_id = before_snap.enemies[before_snap.selected_target_index].instance_id
+        elif alive_before:
+            selected_id = alive_before[0]
+
+        res = self._engine.execute_player_pose(pose_id)
+        self._enqueue_sound_events(res.sound_events)
+        self._tracker.reset()
+
+        if res.accepted:
+            damaged_ids = [
+                e.instance_id
+                for e in res.snapshot.enemies
+                if e.hp < before_hp.get(e.instance_id, e.hp)
+            ]
+            damaged_set = set(damaged_ids)
+            if pose_id == PoseId.PEACE:
+                if damaged_ids:
+                    for eid in damaged_ids:
+                        self._enqueue_vfx("sword-slash", "enemy", eid, hit=True)
+                elif selected_id is not None:
+                    self._enqueue_vfx("sword-slash", "enemy", selected_id, hit=False)
+            elif pose_id == PoseId.PUNCH:
+                if damaged_ids:
+                    for eid in damaged_ids:
+                        self._enqueue_vfx("blunt-hit", "enemy", eid, hit=True)
+                elif selected_id is not None:
+                    self._enqueue_vfx("blunt-hit", "enemy", selected_id, hit=False)
+            elif pose_id == PoseId.GUN:
+                for eid in alive_before:
+                    self._enqueue_vfx("arcane-missiles", "enemy", eid, hit=(eid in damaged_set))
+            elif pose_id == PoseId.HEART:
+                self._enqueue_vfx("heal", "player", None, hit=True)
+            elif pose_id == PoseId.GUARD:
+                self._enqueue_vfx("shield-block", "player", None, hit=True)
+            elif pose_id == PoseId.PHONE:
+                self._enqueue_vfx("spell-charge", "player", None, hit=True)
+            elif pose_id == PoseId.SMASH:
+                main_id = selected_id if selected_id in damaged_set else (damaged_ids[0] if damaged_ids else selected_id)
+                if main_id is not None:
+                    self._enqueue_vfx("heavy-cleave", "enemy", main_id, hit=(main_id in damaged_set))
+                for eid in damaged_ids:
+                    if eid != main_id:
+                        self._enqueue_vfx("sword-slash", "enemy", eid, hit=True)
+
+        if res.snapshot.phase == GamePhase.ENEMY_TURN_PREPARE:
+            self._advance_enemy_prepare(now)
+        else:
+            self._sync_screen_with_battle_phase()
+
+    def _resolve_enemy_dodge_with_vfx(self, is_dodged: bool, now: float) -> None:
+        if self._engine is None:
+            return
+        before_hp = self._engine.get_snapshot().player.hp
+        res = self._engine.resolve_enemy_dodge(is_dodged)
+        if is_dodged and "dodge_success" in res.sound_events:
+            self._enqueue_vfx("shield-block", "player", None)
+        elif res.snapshot.player.hp < before_hp:
+            self._enqueue_vfx("blunt-hit", "player", None)
+        self._handle_dodge_resolution(res, now)
 
     def _reset_pose_recognition_state(self) -> None:
         self._tracker.reset()
@@ -222,12 +313,13 @@ class GameSessionController:
                 self._dodge_remaining_seconds = None
                 self._dodge_last_timestamp = None
                 self._latest_jpeg = None
+                self._vfx_events.clear()
                 snapshot = self._engine.start_battle(self._difficulty)
                 self._battle_active = True
                 self._enqueue_sound_events(snapshot.sound_events)
                 try:
                     if self._camera is None:
-                        self._camera = CameraCapture()
+                        self._camera = CameraCapture(device_index=self._camera_index)
                     self._camera.open()
                 except CameraError as exc:
                     self._screen = ScreenState.BATTLE_CAMERA_ERROR
@@ -259,7 +351,7 @@ class GameSessionController:
             if command == "retry_camera" and self._screen == ScreenState.BATTLE_CAMERA_ERROR:
                 try:
                     if self._camera is None:
-                        self._camera = CameraCapture()
+                        self._camera = CameraCapture(device_index=self._camera_index)
                     self._camera.open()
                 except CameraError as exc:
                     self._error_message = (
@@ -274,6 +366,60 @@ class GameSessionController:
                 self._sync_screen_with_battle_phase()
                 return self.get_state()
 
+            if command == "switch_camera" and self._screen in (
+                ScreenState.TITLE,
+                ScreenState.BATTLE,
+                ScreenState.BATTLE_SETTINGS,
+                ScreenState.BATTLE_CAMERA_ERROR,
+            ):
+                raw_idx = args.get("device_index")
+                if isinstance(raw_idx, int) and not isinstance(raw_idx, bool) and raw_idx >= 0:
+                    self._camera_index = raw_idx
+                else:
+                    self._camera_index = 1 if self._camera_index == 0 else 0
+
+                if not self._camera_injected:
+                    self._release_camera_safely()
+                    if self._screen == ScreenState.TITLE:
+                        self._camera = None
+                    else:
+                        self._camera = CameraCapture(device_index=self._camera_index)
+                        try:
+                            self._camera.open()
+                        except CameraError as exc:
+                            self._screen = ScreenState.BATTLE_CAMERA_ERROR
+                            self._error_message = (
+                                f"カメラ#{self._camera_index}を開けませんでした: {exc}"
+                            )
+                            return self.get_state()
+                        self._error_message = ""
+                        if self._screen == ScreenState.BATTLE_CAMERA_ERROR:
+                            self._reset_pose_recognition_state()
+                            self._dodge_last_timestamp = None
+                            self._screen = ScreenState.BATTLE
+                            self._sync_screen_with_battle_phase()
+                self._enqueue_sound_events(["select"])
+                return self.get_state()
+
+            if command == "trigger_pose" and self._screen == ScreenState.BATTLE:
+                if self._battle_active and self._engine is not None:
+                    raw_pose = args.get("pose_id")
+                    try:
+                        pose_id = PoseId(raw_pose)
+                    except (ValueError, TypeError):
+                        return self.get_state()
+                    snapshot = self._engine.get_snapshot()
+                    now = time.monotonic()
+                    if snapshot.phase == GamePhase.PLAYER_TURN:
+                        self._execute_player_pose_with_vfx(pose_id, now)
+                    elif (
+                        snapshot.phase == GamePhase.ENEMY_DODGE
+                        and snapshot.dodge_prompt is not None
+                        and pose_id == snapshot.dodge_prompt.target_pose
+                    ):
+                        self._resolve_enemy_dodge_with_vfx(True, now)
+                return self.get_state()
+
             if command == "return_title" and self._screen in (
                 ScreenState.BATTLE_SETTINGS,
                 ScreenState.BATTLE_CAMERA_ERROR,
@@ -284,6 +430,7 @@ class GameSessionController:
                 self._battle_active = False
                 self._error_message = ""
                 self._latest_jpeg = None
+                self._vfx_events.clear()
                 self._dodge_remaining_seconds = None
                 self._dodge_last_timestamp = None
                 self._reset_pose_recognition_state()
@@ -380,13 +527,7 @@ class GameSessionController:
                 self._advance_enemy_prepare(now)
             elif snapshot.phase == GamePhase.PLAYER_TURN:
                 if hold_state.confirmed_pose is not None:
-                    res = self._engine.execute_player_pose(hold_state.confirmed_pose)
-                    self._enqueue_sound_events(res.sound_events)
-                    self._tracker.reset()
-                    if res.snapshot.phase == GamePhase.ENEMY_TURN_PREPARE:
-                        self._advance_enemy_prepare(now)
-                    else:
-                        self._sync_screen_with_battle_phase()
+                    self._execute_player_pose_with_vfx(hold_state.confirmed_pose, now)
             elif (
                 snapshot.phase == GamePhase.ENEMY_DODGE
                 and snapshot.dodge_prompt is not None
@@ -410,11 +551,9 @@ class GameSessionController:
                 timeout_match = timed_out and (pose_result.pose_id == target_pose)
 
                 if held_match or timeout_match:
-                    res = self._engine.resolve_enemy_dodge(True)
-                    self._handle_dodge_resolution(res, now)
+                    self._resolve_enemy_dodge_with_vfx(True, now)
                 elif timed_out:
-                    res = self._engine.resolve_enemy_dodge(False)
-                    self._handle_dodge_resolution(res, now)
+                    self._resolve_enemy_dodge_with_vfx(False, now)
 
             return self.get_state()
 
@@ -503,6 +642,7 @@ class GameSessionController:
                 "screen": self._screen.value,
                 "difficulty": self._difficulty.value,
                 "muted": self._muted,
+                "camera_index": self._camera_index,
                 "error_message": self._error_message,
                 "recognized_pose": (
                     self._latest_pose.pose_id.value
@@ -517,6 +657,7 @@ class GameSessionController:
                 "battle": battle_dict,
                 "se_queue": [ev["name"] for ev in se_events_list],
                 "se_events": se_events_list,
+                "vfx_events": list(self._vfx_events),
                 "fps": round(self._fps, 1),
             }
 

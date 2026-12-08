@@ -38,7 +38,15 @@
 
   let latestState = null;
   let lastPlayedSeId = 0;
+  let lastPlayedVfxId = 0;
   let videoAttached = false;
+  let seenLogCount = 0;
+  let toastSeq = 0;
+  let activeToasts = [];
+  let lastToastsSig = "";
+  let dialogExpanded = false;
+  let openEnemyInfoIndex = null;
+  let lastEnemiesSig = "";
 
   const el = (id) => document.getElementById(id);
 
@@ -83,6 +91,32 @@
           const audio = new Audio(`/assets/se/${ev.name}.wav`);
           audio.play().catch(() => {});
         }
+      }
+    });
+  }
+
+  function playVfxEvents(state) {
+    const events = Array.isArray(state.vfx_events) ? state.vfx_events : [];
+    let batchIdx = 0;
+    events.forEach((ev) => {
+      if (ev.id > lastPlayedVfxId) {
+        lastPlayedVfxId = ev.id;
+        if (!window.VfxPlayer || typeof window.VfxPlayer.play !== "function") return;
+        let targetEl = null;
+        if (ev.target_type === "enemy" && ev.target_id) {
+          targetEl = document.querySelector(`.enemy-card[data-instance-id="${ev.target_id}"]`);
+        }
+        if (!targetEl) {
+          targetEl = el("region-game");
+        }
+        const yRatio = ev.target_type === "player" ? 0.74 : 0.42;
+        const delayMs = batchIdx * 85;
+        batchIdx += 1;
+        window.VfxPlayer.play(ev.effect, targetEl, {
+          yRatio,
+          hit: ev.hit !== false,
+          delayMs,
+        });
       }
     });
   }
@@ -148,46 +182,150 @@
       el("dodge-timer-seconds").textContent = `${dodgePrompt.remaining_seconds.toFixed(1)}s`;
       const timerPct = Math.max(0, Math.min(100, (dodgePrompt.remaining_seconds / dodgePrompt.time_limit_seconds) * 100));
       el("dodge-timer-bar").style.width = `${timerPct}%`;
+      const inlinePose = dodgePrompt.target_pose;
+      if (inlinePose && POSE_INFO[inlinePose]) {
+        el("dodge-inline-pose-img").src = `/assets/hand_sign/hand_${inlinePose}.jpg`;
+        el("dodge-inline-pose-name").textContent = POSE_INFO[inlinePose].name;
+      }
     } else {
       timerWrap.classList.add("hidden");
     }
 
-    // Enemy cards
+    // Enemy cards (HP bar only + circular 'i' info popover + dodge attacker highlight)
     const arena = el("enemy-arena");
-    arena.innerHTML = "";
-    battle.enemies.forEach((enemy, idx) => {
-      const card = document.createElement("div");
-      const isSelected = idx === battle.selected_target_index && enemy.alive;
-      card.className = `enemy-card${isSelected ? " selected" : ""}${enemy.alive ? "" : " dead"}`;
-      const hpPct = enemy.max_hp > 0 ? Math.round((enemy.hp / enemy.max_hp) * 100) : 0;
-      const statusHtml = (enemy.statuses || [])
-        .map((s) => `<span class="status-badge">${STATUS_LABELS[s.status_type] || s.status_type}(${s.remaining_turns})</span>`)
-        .join("");
-      card.innerHTML = `
-        <img class="enemy-img" src="/assets/enemy/assets/${enemy.image_path}" alt="${enemy.name}">
-        <div class="enemy-name">[${idx + 1}] ${enemy.name}</div>
-        <div class="enemy-hp-track"><div class="enemy-hp-fill" style="width:${hpPct}%"></div></div>
-        <div class="enemy-hp-text">HP ${enemy.hp} / ${enemy.max_hp}</div>
-        <div class="status-badges">${statusHtml}</div>
-      `;
-      if (enemy.alive) {
-        card.addEventListener("click", () => sendCommand("select_target", { index: idx }));
+    const attackingId =
+      battle.phase === "enemy_dodge" && dodgePrompt ? dodgePrompt.enemy_instance_id : "";
+    const enemiesSig = JSON.stringify({
+      selected: battle.selected_target_index,
+      openInfo: openEnemyInfoIndex,
+      phase: battle.phase,
+      attackingId,
+      enemies: battle.enemies.map((e) => [e.instance_id, e.hp, e.max_hp, e.alive, e.statuses]),
+    });
+    if (enemiesSig !== lastEnemiesSig) {
+      lastEnemiesSig = enemiesSig;
+      arena.dataset.count = String(battle.enemies.length);
+      arena.innerHTML = "";
+      battle.enemies.forEach((enemy, idx) => {
+        const card = document.createElement("div");
+        const isSelected = idx === battle.selected_target_index && enemy.alive;
+        const isAttacking = Boolean(attackingId && enemy.instance_id === attackingId && enemy.alive);
+        const isStandby = Boolean(attackingId && !isAttacking && enemy.alive);
+        const isInfoOpen = idx === openEnemyInfoIndex;
+        card.dataset.instanceId = enemy.instance_id;
+        card.className = `enemy-card${isSelected ? " selected" : ""}${isAttacking ? " attacking" : ""}${isStandby ? " dodge-standby" : ""}${enemy.alive ? "" : " dead"}`;
+        const hpPct = enemy.max_hp > 0 ? Math.round((enemy.hp / enemy.max_hp) * 100) : 0;
+        const statusHtml = (enemy.statuses || [])
+          .map((s) => `<span class="status-badge">${STATUS_LABELS[s.status_type] || s.status_type}(${s.remaining_turns})</span>`)
+          .join("");
+        const statusText = (enemy.statuses || [])
+          .map((s) => `${STATUS_LABELS[s.status_type] || s.status_type}(${s.remaining_turns})`)
+          .join(" / ");
+        const cursorSymbol = isAttacking ? "⚔" : isSelected ? "▼" : "";
+        card.innerHTML = `
+          <div class="enemy-target-cursor">${cursorSymbol}</div>
+          <div class="enemy-sprite-wrap">
+            <img class="enemy-img" src="/assets/enemy/assets/${enemy.image_path}" alt="${enemy.name}">
+          </div>
+          <div class="enemy-bar-row">
+            <div class="enemy-hp-track"><div class="enemy-hp-fill" style="width:${hpPct}%"></div></div>
+            <div class="enemy-info-wrap${isInfoOpen ? " open" : ""}">
+              <button type="button" class="enemy-info-btn" data-enemy-idx="${idx}" aria-label="${enemy.name} 詳細情報" title="${enemy.name} (${enemy.hp}/${enemy.max_hp})">i</button>
+              <div class="enemy-info-popover" role="tooltip">
+                <div class="pop-name">[${idx + 1}] ${enemy.name}</div>
+                <div class="pop-hp">HP ${enemy.hp} / ${enemy.max_hp}</div>
+                ${statusText ? `<div class="pop-status">${statusText}</div>` : ""}
+              </div>
+            </div>
+          </div>
+          ${statusHtml ? `<div class="status-badges">${statusHtml}</div>` : ""}
+        `;
+        const infoBtn = card.querySelector(".enemy-info-btn");
+        if (infoBtn) {
+          infoBtn.addEventListener("click", (ev) => {
+            ev.stopPropagation();
+            openEnemyInfoIndex = openEnemyInfoIndex === idx ? null : idx;
+            lastEnemiesSig = "";
+            if (latestState) renderBattle(latestState);
+          });
+        }
+        if (enemy.alive) {
+          card.addEventListener("click", () => sendCommand("select_target", { index: idx }));
+        }
+        arena.appendChild(card);
+      });
+    }
+
+    // Region 5: Floating borderless chat-style announcements (12s fade) + expandable history
+    const logs = Array.isArray(battle.logs) ? battle.logs : [];
+    const nowMs = Date.now();
+    if (logs.length < seenLogCount) {
+      seenLogCount = 0;
+      activeToasts = [];
+    }
+    if (logs.length > seenLogCount) {
+      const newLines = logs.slice(seenLogCount);
+      seenLogCount = logs.length;
+      newLines.forEach((line) => {
+        toastSeq += 1;
+        activeToasts.push({
+          id: toastSeq,
+          text: line,
+          expiresAt: nowMs + 12000,
+        });
+      });
+      if (activeToasts.length > 6) {
+        activeToasts = activeToasts.slice(-6);
       }
-      arena.appendChild(card);
-    });
+    }
+    activeToasts = activeToasts.filter((t) => t.expiresAt > nowMs);
 
-    // Region 5: Dialog logs
+    const dialogEl = el("region-dialog");
     const logsEl = el("battle-logs");
-    logsEl.innerHTML = "";
-    (battle.logs || []).slice(-30).forEach((line) => {
-      const div = document.createElement("div");
-      div.className = "log-entry";
-      div.textContent = line;
-      logsEl.appendChild(div);
-    });
-    logsEl.scrollTop = logsEl.scrollHeight;
+    const toggleBtn = el("btn-toggle-dialog");
+    if (toggleBtn) {
+      toggleBtn.textContent = dialogExpanded ? "▼" : "▲";
+      toggleBtn.setAttribute("aria-expanded", dialogExpanded ? "true" : "false");
+    }
 
-    // Region 6: Player HP, MP, statuses
+    if (dialogExpanded) {
+      const histSig = `H:${logs.length}`;
+      if (histSig !== lastToastsSig) {
+        lastToastsSig = histSig;
+        dialogEl.classList.add("dialog-expanded");
+        dialogEl.classList.remove("dialog-empty");
+        logsEl.innerHTML = "";
+        logs.forEach((line) => {
+          const div = document.createElement("div");
+          div.className = "log-entry";
+          div.textContent = `▶ ${line}`;
+          logsEl.appendChild(div);
+        });
+        logsEl.scrollTop = logsEl.scrollHeight;
+      }
+    } else {
+      dialogEl.classList.remove("dialog-expanded");
+      const toastsSig =
+        "T:" +
+        activeToasts
+          .map((t) => `${t.id}:${t.expiresAt - nowMs <= 1400 ? 1 : 0}`)
+          .join("|");
+      if (toastsSig !== lastToastsSig) {
+        lastToastsSig = toastsSig;
+        dialogEl.classList.toggle("dialog-empty", activeToasts.length === 0);
+        logsEl.innerHTML = "";
+        activeToasts.forEach((t) => {
+          const div = document.createElement("div");
+          const fading = t.expiresAt - nowMs <= 1400;
+          div.className = `log-entry${fading ? " fading" : ""}`;
+          div.textContent = `▶ ${t.text}`;
+          logsEl.appendChild(div);
+        });
+        logsEl.scrollTop = logsEl.scrollHeight;
+      }
+    }
+
+    // Region 6: Player HP, MP, statuses, and clickable skill state
     const p = battle.player;
     const pHpPct = p.max_hp > 0 ? Math.round((p.hp / p.max_hp) * 100) : 0;
     const pMpPct = p.max_mp > 0 ? Math.round((p.mp / p.max_mp) * 100) : 0;
@@ -195,6 +333,13 @@
     el("player-hp-text").textContent = `${p.hp} / ${p.max_hp}`;
     el("player-mp-bar").style.width = `${pMpPct}%`;
     el("player-mp-text").textContent = `${p.mp} / ${p.max_mp}`;
+
+    document.querySelectorAll(".skill-chip[data-pose]").forEach((btn) => {
+      const cost = Number(btn.dataset.mp || 0);
+      const canUse = battle.phase === "player_turn" && p.mp >= cost;
+      btn.classList.toggle("insufficient-mp", p.mp < cost);
+      btn.classList.toggle("ready-cast", canUse);
+    });
 
     const pStatuses = el("player-statuses");
     pStatuses.innerHTML = "";
@@ -236,10 +381,24 @@
     ].includes(screen);
     el("screen-battle").classList.toggle("hidden", !inBattleScreen);
 
-    if (!inBattleScreen && videoAttached) {
-      el("camera-stream").removeAttribute("src");
-      videoAttached = false;
+    if (!inBattleScreen) {
+      seenLogCount = 0;
+      activeToasts = [];
+      lastToastsSig = "";
+      dialogExpanded = false;
+      openEnemyInfoIndex = null;
+      lastEnemiesSig = "";
+      if (videoAttached) {
+        el("camera-stream").removeAttribute("src");
+        videoAttached = false;
+      }
     }
+
+    const camIdx = typeof state.camera_index === "number" ? state.camera_index : 0;
+    const camBtn = el("btn-switch-camera");
+    if (camBtn) camBtn.textContent = `カメラ切替 #${camIdx}`;
+    const settingsCamBtn = el("btn-settings-camera");
+    if (settingsCamBtn) settingsCamBtn.textContent = `カメラ切替 (#${camIdx})`;
 
     if (screen === "startup_error") {
       el("startup-error-message").textContent = state.error_message || "不明な起動エラー";
@@ -270,6 +429,23 @@
 
     if (inBattleScreen) {
       renderBattle(state);
+      playVfxEvents(state);
+    }
+
+    const isDodge =
+      screen === "battle" &&
+      state.battle &&
+      state.battle.phase === "enemy_dodge";
+    el("region-target-pose").classList.toggle("dodge-active", Boolean(isDodge));
+    el("region-game").classList.toggle("dodge-active", Boolean(isDodge));
+
+    if (window.DungeonBg && typeof window.DungeonBg.setMood === "function") {
+      let mood = "title";
+      if (screen === "result_win") mood = "win";
+      else if (screen === "result_lose") mood = "lose";
+      else if (isDodge) mood = "dodge";
+      else if (inBattleScreen) mood = "battle";
+      window.DungeonBg.setMood(mood);
     }
   }
 
@@ -288,10 +464,49 @@
     el("btn-close-settings").addEventListener("click", () => sendCommand("close_settings"));
     el("btn-settings-resume").addEventListener("click", () => sendCommand("close_settings"));
     el("btn-toggle-mute").addEventListener("click", () => sendCommand("toggle_mute"));
+    el("btn-switch-camera").addEventListener("click", () => sendCommand("switch_camera"));
+    el("btn-settings-camera").addEventListener("click", () => sendCommand("switch_camera"));
     el("btn-settings-title").addEventListener("click", () => sendCommand("return_title"));
     el("btn-retry-camera").addEventListener("click", () => sendCommand("retry_camera"));
     el("btn-camera-error-title").addEventListener("click", () => sendCommand("return_title"));
     el("btn-result-title").addEventListener("click", () => sendCommand("return_title"));
+
+    document.querySelectorAll(".skill-chip[data-pose]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        sendCommand("trigger_pose", { pose_id: btn.dataset.pose });
+      });
+    });
+
+    el("region-target-pose").addEventListener("click", () => {
+      const prompt = latestState && latestState.battle && latestState.battle.dodge_prompt;
+      if (prompt && prompt.target_pose) {
+        sendCommand("trigger_pose", { pose_id: prompt.target_pose });
+      }
+    });
+
+    el("dodge-inline-card").addEventListener("click", () => {
+      const prompt = latestState && latestState.battle && latestState.battle.dodge_prompt;
+      if (prompt && prompt.target_pose) {
+        sendCommand("trigger_pose", { pose_id: prompt.target_pose });
+      }
+    });
+
+    el("btn-toggle-dialog").addEventListener("click", (ev) => {
+      ev.stopPropagation();
+      dialogExpanded = !dialogExpanded;
+      lastToastsSig = "";
+      if (latestState && latestState.battle) {
+        renderBattle(latestState);
+      }
+    });
+
+    document.addEventListener("click", () => {
+      if (openEnemyInfoIndex !== null) {
+        openEnemyInfoIndex = null;
+        lastEnemiesSig = "";
+        if (latestState) renderBattle(latestState);
+      }
+    });
 
     document.addEventListener("keydown", (event) => {
       if (!latestState) return;
