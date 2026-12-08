@@ -433,6 +433,49 @@ class TestGameSessionControllerT012(unittest.TestCase):
         state = ctrl.handle_command("switch_camera", {"device_index": 0})
         self.assertEqual(state["camera_index"], 0)
 
+    def test_REQ_005_vfx_events_include_damage_and_killed_metadata(self) -> None:
+        """REQ-005: Attack VFX events include numeric damage, killed flag, and heavy flag."""
+        ctrl, _, _, _, eng = _make_controller()
+        ctrl.startup()
+        ctrl.handle_command("start_game")
+
+        snap = eng.get_snapshot()
+        before_hp = snap.enemies[0].hp
+        st = ctrl.handle_command("trigger_pose", {"pose_id": "peace"})
+        ev = st["vfx_events"][-1]
+        self.assertIn("damage", ev)
+        self.assertIn("killed", ev)
+        self.assertIn("heavy", ev)
+        if ev["hit"]:
+            self.assertEqual(ev["damage"], before_hp - st["battle"]["enemies"][0]["hp"])
+            self.assertGreater(ev["damage"], 0)
+            self.assertEqual(ev["killed"], not st["battle"]["enemies"][0]["alive"])
+
+    def test_REQ_005_wave_clear_kill_emits_hit_and_killed_vfx(self) -> None:
+        """REQ-005: Defeating the last enemy of a wave still emits hit=True, killed=True, damage>0 for that enemy."""
+        ctrl, _, _, _, eng = _make_controller()
+        ctrl.startup()
+        ctrl.handle_command("start_game")
+
+        # Leave only the first enemy alive with 1 HP
+        for i, enemy in enumerate(eng._enemies):
+            if i == 0:
+                enemy.hp = 1
+            else:
+                enemy.hp = 0
+        eng._selected_target_index = 0
+        target_id = eng._enemies[0].instance_id
+        wave_before = eng.get_snapshot().wave_index
+
+        st = ctrl.handle_command("trigger_pose", {"pose_id": "peace"})
+        self.assertEqual(st["battle"]["wave_index"], wave_before + 1)
+        matching = [ev for ev in st["vfx_events"] if ev.get("target_id") == target_id]
+        self.assertTrue(matching)
+        ev = matching[-1]
+        self.assertTrue(ev["hit"])
+        self.assertTrue(ev["killed"])
+        self.assertEqual(ev["damage"], 1)
+
 
 class TestGameSessionControllerT013(unittest.TestCase):
     """T-013: Frame processing, 5-second dodge timer, and background loop (DES-009)."""
