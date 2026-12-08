@@ -779,7 +779,7 @@ class TestBrowserUIT015(unittest.TestCase):
     """T-015: Static delivery and browser UI structure checks (DES-010)."""
 
     def test_REQ_001_REQ_004_static_files_served_with_correct_content_types(self) -> None:
-        """REQ-001, REQ-004: GET /, /static/style.css, /static/app.js return 200 with expected MIME types."""
+        """REQ-001, REQ-004: Static UI assets return their expected MIME types and video supports byte ranges."""
         ctrl, _, _, _, _ = _make_controller()
         ctrl.startup()
         server = create_server(ctrl, host="127.0.0.1", port=0)
@@ -796,12 +796,24 @@ class TestBrowserUIT015(unittest.TestCase):
                 ("/", "text/html"),
                 ("/static/style.css", "text/css"),
                 ("/static/app.js", "javascript"),
+                ("/static/VictorySign_background.mp4", "video/mp4"),
             ):
                 with self.subTest(path=path):
                     with urllib.request.urlopen(f"{base_url}{path}", timeout=3.0) as resp:
                         self.assertEqual(resp.status, 200)
                         self.assertIn(expected_mime, resp.headers.get("Content-Type", ""))
                         self.assertGreater(len(resp.read()), 0)
+
+            video_url = f"{base_url}/static/VictorySign_background.mp4"
+            video_path = REPO_ROOT / "app" / "static" / "VictorySign_background.mp4"
+            request = urllib.request.Request(video_url, headers={"Range": "bytes=0-1"})
+            with urllib.request.urlopen(request, timeout=3.0) as resp:
+                self.assertEqual(resp.status, 206)
+                self.assertEqual(
+                    resp.headers["Content-Range"], f"bytes 0-1/{video_path.stat().st_size}"
+                )
+                with video_path.open("rb") as video_file:
+                    self.assertEqual(resp.read(), video_file.read(2))
         finally:
             server.shutdown()
             server.server_close()
@@ -813,6 +825,9 @@ class TestBrowserUIT015(unittest.TestCase):
         html = (static_dir / "index.html").read_text(encoding="utf-8")
         for marker in (
             "Victory Sign",
+            'id="background-video"',
+            "autoplay muted loop playsinline",
+            'src="/static/VictorySign_background.mp4"',
             "ゲーム開始",
             "難易度設定",
             "操作方法の確認",

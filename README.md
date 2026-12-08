@@ -195,7 +195,7 @@ python -m app.web_app
 │   ├── hand_recognizer.py      # カメラ取得・MediaPipe 骨格抽出・ポーズ分類・3秒判定
 │   ├── battle_engine.py        # 戦闘ロジック・アセット検証・ウェーブ/状態変化計算
 │   ├── web_app.py              # ローカル HTTP サーバ・ゲーム制御・MJPEG 配信
-│   └── static/                 # ブラウザ UI (HTML / CSS / JS / PixelCore / VFX)
+│   └── static/                 # ブラウザ UI (HTML / CSS / JS / 背景動画 / VFX)
 ├── data/                       # ゲームデータ・アセット
 │   ├── pose_templates.json     # 10種ハンドサインの見本特徴量ベクトル
 │   ├── hand_sign/              # ハンドサイン見本画像 (hand_*.jpg)

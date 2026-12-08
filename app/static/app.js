@@ -619,15 +619,6 @@
       state.battle.phase === "enemy_dodge";
     el("region-target-pose").classList.toggle("dodge-active", Boolean(isDodge));
     el("region-game").classList.toggle("dodge-active", Boolean(isDodge));
-
-    if (window.DungeonBg && typeof window.DungeonBg.setMood === "function") {
-      let mood = "title";
-      if (screen === "result_win") mood = "win";
-      else if (screen === "result_lose") mood = "lose";
-      else if (isDodge) mood = "dodge";
-      else if (inBattleScreen) mood = "battle";
-      window.DungeonBg.setMood(mood);
-    }
   }
 
   function setupListeners() {
