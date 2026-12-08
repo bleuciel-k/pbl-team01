@@ -703,7 +703,7 @@ body {
   justify-content: center;
   gap: clamp(6px, 1.5vw, 24px);
   overflow: visible;
-  padding: 0 10px 30px;
+  padding: 0 8px 18px;
   min-height: 0;
 }
 
@@ -714,13 +714,13 @@ body {
   align-items: center;
   flex: 1 1 0;
   min-width: 0;
-  max-width: 144px;
+  max-width: 240px;
   text-align: center;
   cursor: pointer;
   background: transparent;
   border: none;
   padding: 0;
-  transition: transform 0.14s, opacity 0.18s;
+  transition: transform 0.14s, opacity 0.28s;
 }
 
 .enemy-card:hover:not(.dead) {
@@ -728,7 +728,9 @@ body {
 }
 
 .enemy-card.dead {
-  opacity: 0.28;
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
   cursor: default;
 }
 
@@ -765,7 +767,7 @@ body {
 }
 
 .enemy-sprite-wrap {
-  height: 80px;
+  height: 160px;
   width: 100%;
   display: flex;
   align-items: flex-end;
@@ -774,21 +776,29 @@ body {
 }
 
 .enemy-img {
-  max-height: 78px;
+  height: 154px;
+  max-height: 158px;
+  width: auto;
   max-width: 100%;
   object-fit: contain;
   image-rendering: pixelated;
-  filter: drop-shadow(0 5px 4px rgba(0, 0, 0, 0.85));
+  filter: drop-shadow(0 6px 5px rgba(0, 0, 0, 0.85));
+}
+
+.enemy-arena[data-count="5"] .enemy-card,
+.enemy-arena[data-count="4"] .enemy-card {
+  max-width: 190px;
 }
 
 .enemy-arena[data-count="5"] .enemy-sprite-wrap,
 .enemy-arena[data-count="4"] .enemy-sprite-wrap {
-  height: 72px;
+  height: 134px;
 }
 
 .enemy-arena[data-count="5"] .enemy-img,
 .enemy-arena[data-count="4"] .enemy-img {
-  max-height: 70px;
+  height: 128px;
+  max-height: 132px;
 }
 
 .enemy-card.selected .enemy-img {
@@ -812,12 +822,14 @@ body {
 }
 
 .enemy-hp-track {
+  position: relative;
   flex: 1;
   min-width: 36px;
   height: 9px;
   border-width: 1px;
   border-color: var(--iron);
   margin-bottom: 0;
+  overflow: hidden;
 }
 
 .enemy-card.selected .enemy-hp-track {
@@ -828,13 +840,24 @@ body {
   border-color: var(--danger-bright);
 }
 
+.enemy-hp-ghost {
+  position: absolute;
+  inset: 0 auto 0 0;
+  background: linear-gradient(90deg, #ffe082 0%, #ff9800 100%);
+  transition: width 1.05s cubic-bezier(0.22, 1, 0.36, 1) 0.28s;
+  z-index: 1;
+}
+
 .enemy-hp-fill {
+  position: relative;
   height: 100%;
   background: repeating-linear-gradient(
     90deg,
     #b83530 0 6px,
     #781d1a 6px 8px
   );
+  transition: width 0.72s cubic-bezier(0.22, 1, 0.36, 1);
+  z-index: 2;
 }
 
 .enemy-info-wrap {
@@ -919,16 +942,258 @@ body {
   margin-top: 2px;
 }
 
-/* Sprite Sheet VFX Overlay & Impact Flashes */
+/* Sprite Sheet VFX Overlay, Particles & Combat Juice */
 .vfx-overlay-canvas {
   position: absolute;
   pointer-events: none;
   image-rendering: pixelated;
-  z-index: 10;
+  z-index: 14;
+}
+
+.vfx-particle-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  image-rendering: pixelated;
+  z-index: 15;
 }
 
 .vfx-hit-flash .enemy-img {
-  filter: brightness(2.2) contrast(1.4) drop-shadow(0 0 10px #fff4d2) !important;
+  filter: brightness(0) invert(1) drop-shadow(0 0 14px #ffffff) !important;
+}
+
+.vfx-impact-flare {
+  position: absolute;
+  width: 96px;
+  height: 96px;
+  border-radius: 50%;
+  pointer-events: none;
+  z-index: 13;
+  transform: translate(-50%, -50%) scale(0.4);
+  background: radial-gradient(circle, rgba(255, 252, 232, 0.95) 0%, rgba(255, 210, 102, 0.55) 45%, rgba(255, 110, 40, 0) 75%);
+  animation: vfxFlarePop 0.2s ease-out forwards;
+}
+
+.vfx-impact-flare.heavy {
+  width: 148px;
+  height: 148px;
+  animation-duration: 0.26s;
+}
+
+@keyframes vfxFlarePop {
+  0% {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(0.35);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -50%) scale(1.35);
+  }
+}
+
+.vfx-afterimage {
+  position: absolute;
+  pointer-events: none;
+  image-rendering: pixelated;
+  z-index: 5;
+  filter: brightness(1.7) sepia(0.4) hue-rotate(-15deg) drop-shadow(0 0 6px rgba(255, 224, 150, 0.7));
+  animation: vfxAfterimageFade 0.34s ease-out forwards;
+}
+
+@keyframes vfxAfterimageFade {
+  0% {
+    transform: scale(1.06);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(0.95);
+  }
+}
+
+.vfx-enemy-shake {
+  animation: vfxEnemyShake 0.28s steps(2, end);
+}
+
+.vfx-enemy-shake-heavy {
+  animation: vfxEnemyShakeHeavy 0.36s steps(2, end);
+}
+
+@keyframes vfxEnemyShake {
+  0% { transform: translate(0, 0); }
+  20% { transform: translate(-7px, 3px); }
+  40% { transform: translate(7px, -4px); }
+  60% { transform: translate(-5px, -2px); }
+  80% { transform: translate(4px, 2px); }
+  100% { transform: translate(0, 0); }
+}
+
+@keyframes vfxEnemyShakeHeavy {
+  0% { transform: translate(0, 0); }
+  15% { transform: translate(-12px, 5px); }
+  30% { transform: translate(11px, -6px); }
+  45% { transform: translate(-9px, -4px); }
+  60% { transform: translate(8px, 4px); }
+  80% { transform: translate(-4px, 2px); }
+  100% { transform: translate(0, 0); }
+}
+
+.panel-game.vfx-stage-shake {
+  animation: vfxStageShake 0.26s ease-out;
+}
+
+.panel-game.vfx-stage-shake-heavy {
+  animation: vfxStageShakeHeavy 0.36s ease-out;
+}
+
+@keyframes vfxStageShake {
+  0% { transform: translate(0, 0); }
+  25% { transform: translate(-5px, 3px); }
+  50% { transform: translate(5px, -3px); }
+  75% { transform: translate(-3px, 2px); }
+  100% { transform: translate(0, 0); }
+}
+
+@keyframes vfxStageShakeHeavy {
+  0% { transform: translate(0, 0); }
+  20% { transform: translate(-9px, 5px); }
+  40% { transform: translate(9px, -5px); }
+  60% { transform: translate(-6px, -3px); }
+  80% { transform: translate(5px, 3px); }
+  100% { transform: translate(0, 0); }
+}
+
+.vfx-shockwave-ring {
+  position: absolute;
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  border: 3px solid rgba(255, 244, 200, 0.92);
+  box-shadow: 0 0 14px rgba(255, 196, 86, 0.85), inset 0 0 10px rgba(255, 255, 255, 0.45);
+  pointer-events: none;
+  z-index: 12;
+  transform: translate(-50%, -50%) scale(0.4);
+  animation: vfxShockwaveExpand 0.32s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.vfx-shockwave-ring.heavy {
+  width: 66px;
+  height: 66px;
+  border-width: 4px;
+  border-color: rgba(255, 224, 130, 0.96);
+  box-shadow: 0 0 22px rgba(255, 110, 50, 0.95), inset 0 0 14px rgba(255, 255, 255, 0.6);
+  animation-duration: 0.42s;
+}
+
+@keyframes vfxShockwaveExpand {
+  0% {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(0.35);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -50%) scale(3.2);
+  }
+}
+
+.enemy-card.vfx-zoom-punch {
+  animation: vfxEnemyZoomPunch 0.32s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.enemy-card.vfx-zoom-punch-heavy {
+  animation: vfxEnemyZoomPunchHeavy 0.4s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes vfxEnemyZoomPunch {
+  0% { transform: scale(1); }
+  22% { transform: scale(1.14); }
+  100% { transform: scale(1); }
+}
+
+@keyframes vfxEnemyZoomPunchHeavy {
+  0% { transform: scale(1); }
+  24% { transform: scale(1.24); }
+  100% { transform: scale(1); }
+}
+
+.vfx-damage-popup {
+  position: absolute;
+  pointer-events: none;
+  z-index: 20;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 20px;
+  font-weight: 900;
+  color: #fff6dc;
+  text-shadow:
+    -2px -2px 0 #140d0a,
+    2px -2px 0 #140d0a,
+    -2px 2px 0 #140d0a,
+    2px 2px 0 #140d0a,
+    0 4px 8px rgba(0, 0, 0, 0.9);
+  transform: translate(-50%, 0);
+  animation: vfxDamagePop 1.05s cubic-bezier(0.18, 0.89, 0.32, 1.28) forwards;
+}
+
+.vfx-damage-popup.heavy {
+  font-size: 27px;
+  color: #ffd54f;
+}
+
+.vfx-damage-popup.lethal {
+  font-size: 28px;
+  color: #ff7a6b;
+}
+
+.vfx-damage-popup.miss {
+  font-size: 16px;
+  color: #b7aca0;
+  letter-spacing: 0.08em;
+}
+
+.vfx-damage-popup.heal {
+  font-size: 22px;
+  color: #7df29c;
+}
+
+@keyframes vfxDamagePop {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, 6px) scale(0.55);
+  }
+  18% {
+    opacity: 1;
+    transform: translate(-50%, -22px) scale(1.22);
+  }
+  42% {
+    opacity: 1;
+    transform: translate(-50%, -16px) scale(1);
+  }
+  75% {
+    opacity: 1;
+    transform: translate(-50%, -26px) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -42px) scale(0.92);
+  }
+}
+
+.enemy-card.defeating {
+  animation: enemyDefeatDissolve 0.38s ease-in forwards;
+}
+
+@keyframes enemyDefeatDissolve {
+  0% {
+    opacity: 1;
+    transform: scale(1);
+    filter: brightness(1.5);
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(16px) scale(0.75);
+    filter: grayscale(0.95) brightness(0.4);
+  }
 }
 
 .panel-game.vfx-guard-flash {
@@ -1028,6 +1293,8 @@ body {
 
 .stat-fill {
   height: 100%;
+  transition: width 0.68s cubic-bezier(0.22, 1, 0.36, 1);
+}
   transition: width 0.2s;
 }
 

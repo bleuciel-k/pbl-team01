@@ -124,6 +124,10 @@ class GameSessionController:
         target_id: str | None = None,
         *,
         hit: bool = True,
+        damage: int = 0,
+        killed: bool = False,
+        heavy: bool = False,
+        heal: int = 0,
     ) -> None:
         self._vfx_seq += 1
         self._vfx_events.append(
@@ -133,6 +137,10 @@ class GameSessionController:
                 "target_type": target_type,
                 "target_id": target_id,
                 "hit": hit,
+                "damage": damage,
+                "killed": killed,
+                "heavy": heavy,
+                "heal": heal,
             }
         )
 
@@ -141,6 +149,8 @@ class GameSessionController:
             return
         before_snap = self._engine.get_snapshot()
         before_hp = {e.instance_id: e.hp for e in before_snap.enemies}
+        before_player_hp = before_snap.player.hp
+        before_wave = before_snap.wave_index
         alive_before = [e.instance_id for e in before_snap.enemies if e.alive]
         selected_id: str | None = None
         if 0 <= before_snap.selected_target_index < len(before_snap.enemies):
@@ -153,29 +163,70 @@ class GameSessionController:
         self._tracker.reset()
 
         if res.accepted:
-            damaged_ids = [
-                e.instance_id
-                for e in res.snapshot.enemies
-                if e.hp < before_hp.get(e.instance_id, e.hp)
-            ]
+            wave_cleared = (
+                res.snapshot.wave_index != before_wave
+                or res.snapshot.phase == GamePhase.WIN
+            )
+            damage_map: dict[str, int] = {}
+            killed_set: set[str] = set()
+            if wave_cleared:
+                if pose_id in (PoseId.PEACE, PoseId.PUNCH):
+                    if selected_id is not None:
+                        damage_map[selected_id] = max(1, before_hp.get(selected_id, 0))
+                        killed_set.add(selected_id)
+                elif pose_id in (PoseId.GUN, PoseId.SMASH):
+                    for eid in alive_before:
+                        damage_map[eid] = max(1, before_hp.get(eid, 0))
+                        killed_set.add(eid)
+            else:
+                for enemy in res.snapshot.enemies:
+                    prev = before_hp.get(enemy.instance_id, enemy.hp)
+                    if enemy.hp < prev:
+                        damage_map[enemy.instance_id] = prev - enemy.hp
+                        if not enemy.alive:
+                            killed_set.add(enemy.instance_id)
+
+            damaged_ids = list(damage_map.keys())
             damaged_set = set(damaged_ids)
             if pose_id == PoseId.PEACE:
                 if damaged_ids:
                     for eid in damaged_ids:
-                        self._enqueue_vfx("sword-slash", "enemy", eid, hit=True)
+                        self._enqueue_vfx(
+                            "sword-slash",
+                            "enemy",
+                            eid,
+                            hit=True,
+                            damage=damage_map[eid],
+                            killed=(eid in killed_set),
+                        )
                 elif selected_id is not None:
                     self._enqueue_vfx("sword-slash", "enemy", selected_id, hit=False)
             elif pose_id == PoseId.PUNCH:
                 if damaged_ids:
                     for eid in damaged_ids:
-                        self._enqueue_vfx("blunt-hit", "enemy", eid, hit=True)
+                        self._enqueue_vfx(
+                            "blunt-hit",
+                            "enemy",
+                            eid,
+                            hit=True,
+                            damage=damage_map[eid],
+                            killed=(eid in killed_set),
+                        )
                 elif selected_id is not None:
                     self._enqueue_vfx("blunt-hit", "enemy", selected_id, hit=False)
             elif pose_id == PoseId.GUN:
                 for eid in alive_before:
-                    self._enqueue_vfx("arcane-missiles", "enemy", eid, hit=(eid in damaged_set))
+                    self._enqueue_vfx(
+                        "arcane-missiles",
+                        "enemy",
+                        eid,
+                        hit=(eid in damaged_set),
+                        damage=damage_map.get(eid, 0),
+                        killed=(eid in killed_set),
+                    )
             elif pose_id == PoseId.HEART:
-                self._enqueue_vfx("heal", "player", None, hit=True)
+                healed = max(0, res.snapshot.player.hp - before_player_hp)
+                self._enqueue_vfx("heal", "player", None, hit=True, heal=healed)
             elif pose_id == PoseId.GUARD:
                 self._enqueue_vfx("shield-block", "player", None, hit=True)
             elif pose_id == PoseId.PHONE:
@@ -183,10 +234,26 @@ class GameSessionController:
             elif pose_id == PoseId.SMASH:
                 main_id = selected_id if selected_id in damaged_set else (damaged_ids[0] if damaged_ids else selected_id)
                 if main_id is not None:
-                    self._enqueue_vfx("heavy-cleave", "enemy", main_id, hit=(main_id in damaged_set))
+                    self._enqueue_vfx(
+                        "heavy-cleave",
+                        "enemy",
+                        main_id,
+                        hit=(main_id in damaged_set),
+                        damage=damage_map.get(main_id, 0),
+                        killed=(main_id in killed_set),
+                        heavy=True,
+                    )
                 for eid in damaged_ids:
                     if eid != main_id:
-                        self._enqueue_vfx("sword-slash", "enemy", eid, hit=True)
+                        self._enqueue_vfx(
+                            "sword-slash",
+                            "enemy",
+                            eid,
+                            hit=True,
+                            damage=damage_map[eid],
+                            killed=(eid in killed_set),
+                            heavy=True,
+                        )
 
         if res.snapshot.phase == GamePhase.ENEMY_TURN_PREPARE:
             self._advance_enemy_prepare(now)
@@ -201,7 +268,12 @@ class GameSessionController:
         if is_dodged and "dodge_success" in res.sound_events:
             self._enqueue_vfx("shield-block", "player", None)
         elif res.snapshot.player.hp < before_hp:
-            self._enqueue_vfx("blunt-hit", "player", None)
+            self._enqueue_vfx(
+                "blunt-hit",
+                "player",
+                None,
+                damage=before_hp - res.snapshot.player.hp,
+            )
         self._handle_dodge_resolution(res, now)
 
     def _reset_pose_recognition_state(self) -> None:
