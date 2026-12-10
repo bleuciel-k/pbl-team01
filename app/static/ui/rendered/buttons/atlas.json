@@ -1,0 +1,170 @@
+{
+  "format": "pixel-art-studio-atlas-v1",
+  "name": "buttons",
+  "image": "atlas.png",
+  "canvas": [
+    32,
+    16
+  ],
+  "size": [
+    131,
+    50
+  ],
+  "padding": 1,
+  "frames": [
+    {
+      "name": "btn-bronze-default",
+      "rect": [
+        0,
+        0,
+        32,
+        16
+      ],
+      "duration_ms": 100,
+      "pivot": [
+        0,
+        0
+      ]
+    },
+    {
+      "name": "btn-bronze-hover",
+      "rect": [
+        33,
+        0,
+        32,
+        16
+      ],
+      "duration_ms": 100,
+      "pivot": [
+        0,
+        0
+      ]
+    },
+    {
+      "name": "btn-bronze-pressed",
+      "rect": [
+        66,
+        0,
+        32,
+        16
+      ],
+      "duration_ms": 100,
+      "pivot": [
+        0,
+        0
+      ]
+    },
+    {
+      "name": "btn-bronze-focus",
+      "rect": [
+        99,
+        0,
+        32,
+        16
+      ],
+      "duration_ms": 100,
+      "pivot": [
+        0,
+        0
+      ]
+    },
+    {
+      "name": "btn-bronze-selected",
+      "rect": [
+        0,
+        17,
+        32,
+        16
+      ],
+      "duration_ms": 100,
+      "pivot": [
+        0,
+        0
+      ]
+    },
+    {
+      "name": "btn-bronze-disabled",
+      "rect": [
+        33,
+        17,
+        32,
+        16
+      ],
+      "duration_ms": 100,
+      "pivot": [
+        0,
+        0
+      ]
+    },
+    {
+      "name": "btn-primary-default",
+      "rect": [
+        66,
+        17,
+        32,
+        16
+      ],
+      "duration_ms": 100,
+      "pivot": [
+        0,
+        0
+      ]
+    },
+    {
+      "name": "btn-primary-hover",
+      "rect": [
+        99,
+        17,
+        32,
+        16
+      ],
+      "duration_ms": 100,
+      "pivot": [
+        0,
+        0
+      ]
+    },
+    {
+      "name": "btn-primary-pressed",
+      "rect": [
+        0,
+        34,
+        32,
+        16
+      ],
+      "duration_ms": 100,
+      "pivot": [
+        0,
+        0
+      ]
+    },
+    {
+      "name": "btn-danger-default",
+      "rect": [
+        33,
+        34,
+        32,
+        16
+      ],
+      "duration_ms": 100,
+      "pivot": [
+        0,
+        0
+      ]
+    },
+    {
+      "name": "btn-danger-hover",
+      "rect": [
+        66,
+        34,
+        32,
+        16
+      ],
+      "duration_ms": 100,
+      "pivot": [
+        0,
+        0
+      ]
+    }
+  ]
+}

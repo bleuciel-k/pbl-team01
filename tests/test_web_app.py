@@ -336,24 +336,24 @@ class TestGameSessionControllerT012(unittest.TestCase):
         self.assertEqual(state["screen"], ScreenState.TITLE.value)
         self.assertFalse(cam.is_opened())
 
-    def test_REQ_005_REQ_006_trigger_pose_command_executes_skill_and_dodge(self) -> None:
-        """REQ-005, REQ-006: trigger_pose executes skill in PLAYER_TURN and resolves dodge in ENEMY_DODGE."""
+    def test_REQ_005_REQ_006_trigger_pose_command_is_ignored(self) -> None:
+        """REQ-005, REQ-006: trigger_pose command is disabled and does not execute attack or dodge."""
         ctrl, _, _, _, eng = _make_controller()
         ctrl.startup()
-        ignored = ctrl.handle_command("trigger_pose", {"pose_id": "peace"})
-        self.assertEqual(ignored["screen"], ScreenState.TITLE.value)
-
         ctrl.handle_command("start_game")
         initial_hp = eng.get_snapshot().enemies[0].hp
         after_skill = ctrl.handle_command("trigger_pose", {"pose_id": "peace"})
-        self.assertLess(after_skill["battle"]["enemies"][0]["hp"], initial_hp)
+        self.assertEqual(after_skill["battle"]["enemies"][0]["hp"], initial_hp)
+        self.assertEqual(after_skill["battle"]["phase"], GamePhase.PLAYER_TURN.value)
 
-        if after_skill["battle"]["phase"] == GamePhase.ENEMY_DODGE.value:
-            target_pose = after_skill["battle"]["dodge_prompt"]["target_pose"]
-            hp_before = after_skill["battle"]["player"]["hp"]
+        # Enter ENEMY_DODGE via engine and ensure trigger_pose does not resolve dodge either
+        ctrl._execute_player_pose_with_vfx(PoseId.PEACE, 1.0)
+        snap = eng.get_snapshot()
+        if snap.phase == GamePhase.ENEMY_DODGE and snap.dodge_prompt is not None:
+            target_pose = snap.dodge_prompt.target_pose.value
             after_dodge = ctrl.handle_command("trigger_pose", {"pose_id": target_pose})
-            self.assertEqual(after_dodge["battle"]["player"]["hp"], hp_before)
-            self.assertIn("dodge_success", after_dodge["se_queue"])
+            self.assertEqual(after_dodge["battle"]["phase"], GamePhase.ENEMY_DODGE.value)
+            self.assertNotIn("dodge_success", after_dodge["se_queue"])
 
     def test_REQ_005_REQ_006_vfx_events_tied_to_battle_judgments(self) -> None:
         """REQ-005, REQ-006: vfx_events emit matching VFX for all 7 skills (hit & miss) and enemy dodge/hit."""
@@ -367,7 +367,8 @@ class TestGameSessionControllerT012(unittest.TestCase):
                 ctrl._resolve_enemy_dodge_with_vfx(True, 10.0)
 
         # 1. GUARD -> shield-block
-        st_guard = ctrl.handle_command("trigger_pose", {"pose_id": "guard"})
+        ctrl._execute_player_pose_with_vfx(PoseId.GUARD, 1.0)
+        st_guard = ctrl.get_state()
         self.assertEqual(st_guard["vfx_events"][-1]["effect"], "shield-block")
         self.assertEqual(st_guard["vfx_events"][-1]["target_type"], "player")
 
@@ -382,45 +383,51 @@ class TestGameSessionControllerT012(unittest.TestCase):
             _clear_enemy_turn()
 
         # 2. PHONE (charge) -> spell-charge
-        st_phone = ctrl.handle_command("trigger_pose", {"pose_id": "phone"})
+        ctrl._execute_player_pose_with_vfx(PoseId.PHONE, 2.0)
+        st_phone = ctrl.get_state()
         self.assertEqual(st_phone["vfx_events"][-1]["effect"], "spell-charge")
         self.assertEqual(st_phone["vfx_events"][-1]["target_type"], "player")
         _clear_enemy_turn()
 
         # 3. PEACE -> sword-slash (hit or miss)
-        st_peace = ctrl.handle_command("trigger_pose", {"pose_id": "peace"})
+        ctrl._execute_player_pose_with_vfx(PoseId.PEACE, 3.0)
+        st_peace = ctrl.get_state()
         self.assertEqual(st_peace["vfx_events"][-1]["effect"], "sword-slash")
         self.assertEqual(st_peace["vfx_events"][-1]["target_type"], "enemy")
         # Enemy dodge success -> shield-block
         if st_peace["battle"]["phase"] == GamePhase.ENEMY_DODGE.value:
-            target_pose = st_peace["battle"]["dodge_prompt"]["target_pose"]
-            st_dodge_ok = ctrl.handle_command("trigger_pose", {"pose_id": target_pose})
+            ctrl._resolve_enemy_dodge_with_vfx(True, 4.0)
+            st_dodge_ok = ctrl.get_state()
             self.assertEqual(st_dodge_ok["vfx_events"][-1]["effect"], "shield-block")
             self.assertEqual(st_dodge_ok["vfx_events"][-1]["target_type"], "player")
         _clear_enemy_turn()
 
         # 4. PUNCH -> blunt-hit (hit or miss)
-        st_punch = ctrl.handle_command("trigger_pose", {"pose_id": "punch"})
+        ctrl._execute_player_pose_with_vfx(PoseId.PUNCH, 5.0)
+        st_punch = ctrl.get_state()
         self.assertEqual(st_punch["vfx_events"][-1]["effect"], "blunt-hit")
         self.assertEqual(st_punch["vfx_events"][-1]["target_type"], "enemy")
         _clear_enemy_turn()
 
         # 5. GUN (MP 15) -> arcane-missiles
         eng._player.mp = 100
-        st_gun = ctrl.handle_command("trigger_pose", {"pose_id": "gun"})
+        ctrl._execute_player_pose_with_vfx(PoseId.GUN, 6.0)
+        st_gun = ctrl.get_state()
         self.assertTrue(any(ev["effect"] == "arcane-missiles" for ev in st_gun["vfx_events"]))
         _clear_enemy_turn()
 
         # 6. HEART (MP 30) -> heal
         eng._player.mp = 100
-        st_heart = ctrl.handle_command("trigger_pose", {"pose_id": "heart"})
+        ctrl._execute_player_pose_with_vfx(PoseId.HEART, 7.0)
+        st_heart = ctrl.get_state()
         self.assertEqual(st_heart["vfx_events"][-1]["effect"], "heal")
         self.assertEqual(st_heart["vfx_events"][-1]["target_type"], "player")
         _clear_enemy_turn()
 
         # 7. SMASH (MP 90) -> heavy-cleave (+ sword-slash splash when other enemies alive)
         eng._player.mp = 100
-        st_smash = ctrl.handle_command("trigger_pose", {"pose_id": "smash"})
+        ctrl._execute_player_pose_with_vfx(PoseId.SMASH, 8.0)
+        st_smash = ctrl.get_state()
         self.assertTrue(any(ev["effect"] == "heavy-cleave" for ev in st_smash["vfx_events"]))
 
     def test_REQ_004_switch_camera_command_updates_camera_index(self) -> None:
@@ -441,7 +448,8 @@ class TestGameSessionControllerT012(unittest.TestCase):
 
         snap = eng.get_snapshot()
         before_hp = snap.enemies[0].hp
-        st = ctrl.handle_command("trigger_pose", {"pose_id": "peace"})
+        ctrl._execute_player_pose_with_vfx(PoseId.PEACE, 1.0)
+        st = ctrl.get_state()
         ev = st["vfx_events"][-1]
         self.assertIn("damage", ev)
         self.assertIn("killed", ev)
@@ -467,7 +475,8 @@ class TestGameSessionControllerT012(unittest.TestCase):
         target_id = eng._enemies[0].instance_id
         wave_before = eng.get_snapshot().wave_index
 
-        st = ctrl.handle_command("trigger_pose", {"pose_id": "peace"})
+        ctrl._execute_player_pose_with_vfx(PoseId.PEACE, 1.0)
+        st = ctrl.get_state()
         self.assertEqual(st["battle"]["wave_index"], wave_before + 1)
         matching = [ev for ev in st["vfx_events"] if ev.get("target_id") == target_id]
         self.assertTrue(matching)
@@ -494,6 +503,7 @@ class TestGameSessionControllerT013(unittest.TestCase):
         self.assertTrue(ctrl.get_latest_jpeg().startswith(b"\xff\xd8"))
         self.assertEqual(state1["recognized_pose"], PoseId.PEACE.value)
         self.assertAlmostEqual(state1["hold_progress"], 0.0, places=2)
+        self.assertAlmostEqual(state1["hold_required"], 3.0, places=2)
 
         state2 = ctrl.process_frame(frame, now=11.5)
         self.assertAlmostEqual(state2["hold_progress"], 0.5, places=2)
@@ -503,6 +513,7 @@ class TestGameSessionControllerT013(unittest.TestCase):
         self.assertLess(state3["battle"]["enemies"][0]["hp"], initial_enemy_hp)
         self.assertEqual(state3["battle"]["phase"], GamePhase.ENEMY_DODGE.value)
         self.assertIsNotNone(state3["battle"]["dodge_prompt"])
+        self.assertAlmostEqual(state3["hold_required"], 3.0, places=2)
 
     def test_REQ_005_process_frame_does_not_execute_under_3s_or_on_pose_switch(self) -> None:
         """REQ-005: Switching pose at 2.9s resets hold and does not execute skill (AC-005-3)."""
@@ -844,6 +855,8 @@ class TestBrowserUIT015(unittest.TestCase):
             "screen-startup-error",
         ):
             self.assertIn(marker, html)
+        self.assertNotIn('<button id="dodge-inline-card"', html)
+        self.assertNotIn('<button type="button" class="skill-chip"', html)
 
     def test_REQ_001_to_REQ_009_ui_js_contains_api_endpoints_se_and_keyboard_bindings(self) -> None:
         """REQ-001..REQ-009: app.js wires /api/state, /api/command, /video_feed, /assets/se/, and keyboard controls."""
@@ -860,6 +873,7 @@ class TestBrowserUIT015(unittest.TestCase):
             "ArrowRight",
         ):
             self.assertIn(marker, js)
+        self.assertNotIn("trigger_pose", js)
 
 
 if __name__ == "__main__":

@@ -36,6 +36,174 @@
     lose: "敗北",
   };
 
+  const monsterAnimCatalog = new Map();
+  const animImageCache = new Map();
+  const enemyAnimStates = new Map();
+  const prevEnemyHpByInstance = new Map();
+  let lastAttackPromptKey = "";
+  let animRafId = null;
+  let animLastFrameTs = 0;
+
+  function getMonsterAnimConfig(monsterId) {
+    return monsterId ? monsterAnimCatalog.get(monsterId) || null : null;
+  }
+
+  function preloadAnimImage(url) {
+    if (!url) return null;
+    if (animImageCache.has(url)) return animImageCache.get(url);
+    const img = new Image();
+    img.src = url;
+    animImageCache.set(url, img);
+    return img;
+  }
+
+  function preloadMonsterSheets(cfg) {
+    if (!cfg || !cfg.motions) return;
+    preloadAnimImage(cfg.portraitUrl);
+    Object.values(cfg.motions).forEach((m) => {
+      if (m && m.sheetUrl) preloadAnimImage(m.sheetUrl);
+    });
+  }
+
+  async function loadMonsterAnimManifest() {
+    try {
+      const resp = await fetch("/assets/enemy/assets/anim/manifest.json", { cache: "no-cache" });
+      if (!resp.ok) return;
+      const data = await resp.json();
+      if (data && data.monsters && typeof data.monsters === "object") {
+        Object.entries(data.monsters).forEach(([mid, cfg]) => {
+          monsterAnimCatalog.set(mid, cfg);
+        });
+        if (latestState && latestState.battle) {
+          lastEnemyRosterKey = "";
+          lastEnemiesSig = "";
+          renderBattle(latestState);
+        }
+      }
+    } catch (_) {
+      // Fallback gracefully to static images if manifest unavailable
+    }
+  }
+
+  function drawEnemyAnimFrame(animState, force = false) {
+    if (!animState || !animState.canvas || !animState.canvas.isConnected) return;
+    const cfg = getMonsterAnimConfig(animState.monsterId);
+    if (!cfg || !cfg.motions) return;
+    const motionCfg = cfg.motions[animState.motion] || cfg.motions.idle;
+    if (!motionCfg) return;
+    const img = preloadAnimImage(motionCfg.sheetUrl);
+    if (!img || !img.complete || !img.naturalWidth) return;
+
+    const frameIdx = Math.max(0, Math.min(motionCfg.frames - 1, animState.frameIndex));
+    const drawKey = `${animState.motion}:${frameIdx}:${motionCfg.sheetUrl}`;
+    if (!force && animState.lastDrawnKey === drawKey) return;
+    animState.lastDrawnKey = drawKey;
+
+    const fw = cfg.frameWidth;
+    const fh = cfg.frameHeight;
+    const ctx = animState.canvas.getContext("2d");
+    if (!ctx) return;
+    ctx.imageSmoothingEnabled = !cfg.pixelated;
+    ctx.clearRect(0, 0, fw, fh);
+    ctx.drawImage(img, frameIdx * fw, 0, fw, fh, 0, 0, fw, fh);
+
+    if (animState.card && animState.card.isConnected) {
+      animState.card.dataset.animMotion = animState.motion;
+      animState.card.dataset.animFrame = String(frameIdx);
+    }
+  }
+
+  function playEnemyMotion(instanceId, motionName, { queueIfHurt = false } = {}) {
+    const animState = enemyAnimStates.get(instanceId);
+    if (!animState) return;
+    const cfg = getMonsterAnimConfig(animState.monsterId);
+    if (!cfg || !cfg.motions || !cfg.motions[motionName]) return;
+    if (queueIfHurt && animState.motion === "hurt" && motionName === "attack") {
+      animState.queuedMotion = "attack";
+      return;
+    }
+    if (motionName === "hurt" && animState.motion === "attack") {
+      animState.queuedMotion = "attack";
+    } else if (motionName !== "hurt") {
+      animState.queuedMotion = null;
+    }
+    animState.motion = motionName;
+    animState.frameIndex = 0;
+    animState.elapsedMs = 0;
+    animState.lastDrawnKey = "";
+    drawEnemyAnimFrame(animState, true);
+  }
+
+  function stepEnemyAnimations(nowTs) {
+    if (!animLastFrameTs) animLastFrameTs = nowTs;
+    const dt = Math.min(100, Math.max(0, nowTs - animLastFrameTs));
+    animLastFrameTs = nowTs;
+
+    enemyAnimStates.forEach((animState, instanceId) => {
+      if (!animState.canvas || !animState.canvas.isConnected) {
+        enemyAnimStates.delete(instanceId);
+        return;
+      }
+      const cfg = getMonsterAnimConfig(animState.monsterId);
+      if (!cfg || !cfg.motions) return;
+      const motionCfg = cfg.motions[animState.motion] || cfg.motions.idle;
+      if (!motionCfg || motionCfg.frames <= 0) return;
+
+      const durations = Array.isArray(motionCfg.durationsMs) ? motionCfg.durationsMs : [];
+      const curDur = Math.max(40, Number(durations[animState.frameIndex] || 180));
+      animState.elapsedMs += dt;
+
+      if (animState.elapsedMs >= curDur) {
+        animState.elapsedMs -= curDur;
+        const nextIdx = animState.frameIndex + 1;
+        if (nextIdx < motionCfg.frames) {
+          animState.frameIndex = nextIdx;
+        } else if (motionCfg.loop) {
+          animState.frameIndex = 0;
+        } else if (animState.queuedMotion && cfg.motions[animState.queuedMotion]) {
+          // Chained one-shot (e.g. hurt -> queued enemy counter-attack) starts from frame 0
+          animState.motion = animState.queuedMotion;
+          animState.queuedMotion = null;
+          animState.frameIndex = 0;
+          animState.elapsedMs = 0;
+        } else {
+          // One-shot attack/hurt finished -> return cleanly to idle frame 0
+          animState.motion = "idle";
+          animState.queuedMotion = null;
+          animState.frameIndex = 0;
+          animState.elapsedMs = 0;
+        }
+      }
+      drawEnemyAnimFrame(animState, false);
+    });
+
+    animRafId = requestAnimationFrame(stepEnemyAnimations);
+  }
+
+  function ensureAnimLoopStarted() {
+    if (animRafId === null) {
+      animLastFrameTs = 0;
+      animRafId = requestAnimationFrame(stepEnemyAnimations);
+    }
+  }
+
+  window.__victorySignAnim = {
+    getStates() {
+      const out = {};
+      enemyAnimStates.forEach((st, id) => {
+        out[id] = {
+          monsterId: st.monsterId,
+          motion: st.motion,
+          frameIndex: st.frameIndex,
+        };
+      });
+      return out;
+    },
+    getManifestCount() {
+      return monsterAnimCatalog.size;
+    },
+  };
+
   let latestState = null;
   let lastPlayedSeId = 0;
   let lastPlayedVfxId = 0;
@@ -51,8 +219,106 @@
   const activeVfxByEnemy = new Map();
   let deferredTransitionActive = false;
   let deferredState = null;
+  const monsterCatalog = new Map();
 
   const el = (id) => document.getElementById(id);
+
+  async function loadMonsterCatalog() {
+    try {
+      const resp = await fetch("/assets/enemy/assets/monsters.json", { cache: "force-cache" });
+      if (!resp.ok) return;
+      const list = await resp.json();
+      if (Array.isArray(list)) {
+        list.forEach((m) => {
+          if (m && m.id) monsterCatalog.set(m.id, m);
+        });
+        if (latestState && latestState.battle) {
+          renderMonsterInfo(latestState.battle);
+        }
+      }
+    } catch (_) {
+      // Ignore optional metadata fetch error
+    }
+  }
+
+  function renderMonsterInfo(battle) {
+    const enemies = Array.isArray(battle.enemies) ? battle.enemies : [];
+    if (enemies.length === 0) return;
+
+    const isBossWave = battle.wave_index === battle.total_waves;
+    const dodgePrompt = battle.dodge_prompt;
+    let focusIdx = -1;
+    if (battle.phase === "enemy_dodge" && dodgePrompt && dodgePrompt.enemy_instance_id) {
+      focusIdx = enemies.findIndex((e) => e.instance_id === dodgePrompt.enemy_instance_id);
+    }
+    if (focusIdx < 0 && battle.selected_target_index >= 0 && battle.selected_target_index < enemies.length) {
+      focusIdx = battle.selected_target_index;
+    }
+    if (focusIdx < 0 || !enemies[focusIdx].alive) {
+      const aliveIdx = enemies.findIndex((e) => e.alive);
+      focusIdx = aliveIdx >= 0 ? aliveIdx : 0;
+    }
+    const enemy = enemies[focusIdx];
+    if (!enemy) return;
+
+    const panel = el("region-monster-info");
+    if (panel) panel.classList.toggle("is-boss", isBossWave);
+
+    const badge = el("monster-info-badge");
+    if (badge) {
+      badge.textContent = isBossWave ? "BOSS" : `#${focusIdx + 1} TARGET`;
+      badge.classList.toggle("is-boss", isBossWave);
+    }
+
+    const imgEl = el("monster-info-img");
+    if (imgEl) {
+      const animCfg = getMonsterAnimConfig(enemy.monster_id);
+      imgEl.src = animCfg ? animCfg.portraitUrl : `/assets/enemy/assets/${enemy.image_path}`;
+      imgEl.alt = enemy.name;
+      imgEl.classList.toggle("pixel-sidebar-img", Boolean(animCfg && animCfg.pixelated));
+    }
+    const nameEl = el("monster-info-name");
+    if (nameEl) nameEl.textContent = enemy.name;
+
+    const hpPct = enemy.max_hp > 0 ? Math.max(0, Math.min(100, Math.round((enemy.hp / enemy.max_hp) * 100))) : 0;
+    const hpBar = el("monster-info-hp-bar");
+    if (hpBar) hpBar.style.width = `${hpPct}%`;
+    const hpText = el("monster-info-hp-text");
+    if (hpText) hpText.textContent = `${enemy.hp} / ${enemy.max_hp}`;
+
+    const atkEl = el("monster-info-atk");
+    if (atkEl) atkEl.textContent = String(enemy.atk);
+    const defEl = el("monster-info-def");
+    if (defEl) defEl.textContent = String(enemy.def);
+    const spdEl = el("monster-info-spd");
+    if (spdEl) spdEl.textContent = String(enemy.spd);
+
+    const statusEl = el("monster-info-statuses");
+    if (statusEl) {
+      const chips = [];
+      if (enemy.is_charged) {
+        chips.push('<span class="status-badge charge">力だめ</span>');
+      }
+      (enemy.statuses || []).forEach((s) => {
+        chips.push(`<span class="status-badge">${STATUS_LABELS[s.status_type] || s.status_type}(${s.remaining_turns})</span>`);
+      });
+      statusEl.innerHTML = chips.join("");
+      statusEl.classList.toggle("hidden", chips.length === 0);
+    }
+
+    const skillsEl = el("monster-info-skills");
+    if (skillsEl) {
+      const meta = monsterCatalog.get(enemy.monster_id);
+      if (meta && Array.isArray(meta.skills) && meta.skills.length > 0) {
+        const names = meta.skills.map((s) => s.name).join(" / ");
+        skillsEl.textContent = meta.special ? `技: ${names} ★${meta.special}` : `技: ${names}`;
+        skillsEl.classList.remove("hidden");
+      } else {
+        skillsEl.textContent = "";
+        skillsEl.classList.add("hidden");
+      }
+    }
+  }
 
   function buildHelpGrid() {
     const grid = el("help-pose-grid");
@@ -132,6 +398,13 @@
       const isEnemyTarget = ev.target_type === "enemy" && ev.target_id && targetEl.classList.contains("enemy-card");
       if (isEnemyTarget) {
         activeVfxByEnemy.set(ev.target_id, (activeVfxByEnemy.get(ev.target_id) || 0) + 1);
+        if (ev.hit !== false && Number(ev.damage || 0) > 0) {
+          if (delayMs > 0) {
+            setTimeout(() => playEnemyMotion(ev.target_id, "hurt"), delayMs);
+          } else {
+            playEnemyMotion(ev.target_id, "hurt");
+          }
+        }
       }
 
       const p = Promise.resolve(
@@ -168,16 +441,21 @@
     return promises;
   }
 
-  function renderPoseIcon(imgEl, placeholderEl, labelEl, poseId, defaultLabel) {
+  function renderPoseIcon(slotEl, imgEl, placeholderEl, labelEl, poseId, guidanceText) {
     if (poseId && POSE_INFO[poseId]) {
       imgEl.src = `/assets/hand_sign/hand_${poseId}.jpg`;
       imgEl.classList.remove("hidden");
       placeholderEl.classList.add("hidden");
       labelEl.textContent = POSE_INFO[poseId].name;
+      labelEl.classList.remove("hidden");
+      if (slotEl) slotEl.dataset.hasPose = "true";
     } else {
       imgEl.classList.add("hidden");
+      placeholderEl.textContent = guidanceText;
       placeholderEl.classList.remove("hidden");
-      labelEl.textContent = defaultLabel;
+      labelEl.textContent = "";
+      labelEl.classList.add("hidden");
+      if (slotEl) slotEl.dataset.hasPose = "false";
     }
   }
 
@@ -185,28 +463,64 @@
     const battle = state.battle;
     if (!battle) return;
 
-    // Region 1: Target dodge pose
+    // Region 1 & 2: Unified Compact Hand HUD
     const dodgePrompt = battle.dodge_prompt;
     const targetPose = dodgePrompt ? dodgePrompt.target_pose : null;
+    const targetSlot = el("region-target-pose");
+    const recognizedSlot = el("region-recognized-pose");
+    const handHud = el("region-hand-hud");
+
     renderPoseIcon(
+      targetSlot,
       el("target-pose-img"),
       el("target-pose-placeholder"),
       el("target-pose-label"),
       targetPose,
-      "自分のターン"
+      targetPose ? "" : "自分のターン：下のポーズを3秒キープ"
     );
 
-    // Region 2: Recognized pose & 3s hold bar
     renderPoseIcon(
+      recognizedSlot,
       el("recognized-pose-img"),
       el("recognized-pose-placeholder"),
       el("recognized-pose-label"),
       state.recognized_pose,
-      state.hand_detected ? "未登録ポーズ" : "未検出"
+      state.hand_detected ? "未登録ポーズ" : (targetPose ? "手未検出" : "カメラに手を映してください")
     );
+
+    const hudMode = targetPose
+      ? "compare"
+      : state.recognized_pose
+        ? "recognized"
+        : "idle";
+    if (handHud) handHud.dataset.mode = hudMode;
+
+    const handState = state.recognized_pose
+      ? "matched"
+      : state.hand_detected
+        ? "detected"
+        : "missing";
+    if (handHud) handHud.dataset.handState = handState;
+    if (recognizedSlot) recognizedSlot.dataset.handState = handState;
+    const handBadge = el("recognized-hand-badge");
+    if (handBadge) handBadge.dataset.handState = handState;
+    const handIcon = el("recognized-hand-icon");
+    if (handIcon) {
+      handIcon.src = state.hand_detected
+        ? "/static/ui/icon-hand-on.png"
+        : "/static/ui/icon-hand-off.png";
+    }
+    const handText = el("recognized-hand-text");
+    if (handText) {
+      handText.textContent = state.recognized_pose
+        ? "認識中"
+        : state.hand_detected
+          ? "手検出中"
+          : "未検出";
+    }
     const pct = Math.round((state.hold_progress || 0) * 100);
     el("hold-progress-bar").style.width = `${pct}%`;
-    el("hold-progress-text").textContent = `${(state.hold_elapsed || 0).toFixed(1)}s / ${(state.hold_required || 3).toFixed(1)}s`;
+    el("hold-progress-text").textContent = `${(state.hold_elapsed || 0).toFixed(1)}s / ${(state.hold_required || 3.0).toFixed(1)}s`;
 
     // Region 3: Camera stream & FPS
     el("camera-fps").textContent = `${(state.fps || 0).toFixed(1)} FPS`;
@@ -217,9 +531,14 @@
     }
 
     // Region 4: Game area
-    el("battle-wave").textContent = `Wave ${battle.wave_index}/${battle.total_waves}`;
+    const isBossWave = battle.wave_index === battle.total_waves;
+    el("battle-wave").textContent = `Wave ${battle.wave_index}/${battle.total_waves}${isBossWave ? " (BOSS)" : ""}`;
     el("battle-difficulty").textContent = DIFFICULTY_LABELS[battle.difficulty] || battle.difficulty;
     el("battle-phase").textContent = PHASE_LABELS[battle.phase] || battle.phase;
+
+    renderMonsterInfo(battle);
+    const arenaEl = el("enemy-arena");
+    if (arenaEl) arenaEl.classList.toggle("boss-wave", isBossWave);
 
     const timerWrap = el("dodge-timer-wrap");
     if (battle.phase === "enemy_dodge" && dodgePrompt) {
@@ -258,15 +577,30 @@
       const needsRebuild = rosterKey !== lastEnemyRosterKey || arena.childElementCount !== battle.enemies.length;
       if (needsRebuild) {
         lastEnemyRosterKey = rosterKey;
+        enemyAnimStates.clear();
+        prevEnemyHpByInstance.clear();
+        lastAttackPromptKey = "";
         arena.innerHTML = "";
         battle.enemies.forEach((enemy, idx) => {
+          const animCfg = getMonsterAnimConfig(enemy.monster_id);
+          if (animCfg) preloadMonsterSheets(animCfg);
+
           const card = document.createElement("div");
-          card.className = "enemy-card";
+          card.className = animCfg && animCfg.pixelated
+            ? "enemy-card is-pixel-monster"
+            : "enemy-card";
           card.dataset.instanceId = enemy.instance_id;
+          card.dataset.monsterId = enemy.monster_id;
+          const spriteHtml = animCfg
+            ? `<canvas class="enemy-img enemy-anim-canvas${animCfg.pixelated ? " pixel-monster-img" : ""}" width="${animCfg.frameWidth}" height="${animCfg.frameHeight}" role="img" aria-label="${enemy.name}"></canvas>`
+            : `<img class="enemy-img" src="/assets/enemy/assets/${enemy.image_path}" alt="${enemy.name}">`;
+
           card.innerHTML = `
-            <div class="enemy-target-cursor"></div>
-            <div class="enemy-sprite-wrap">
-              <img class="enemy-img" src="/assets/enemy/assets/${enemy.image_path}" alt="${enemy.name}">
+            <div class="enemy-motion-box">
+              <div class="enemy-target-cursor"></div>
+              <div class="enemy-sprite-wrap">
+                ${spriteHtml}
+              </div>
             </div>
             <div class="enemy-bar-row">
               <div class="enemy-hp-track">
@@ -284,6 +618,32 @@
             </div>
             <div class="status-badges"></div>
           `;
+
+          if (animCfg) {
+            const canvasEl = card.querySelector(".enemy-anim-canvas");
+            const idleFrames = (animCfg.motions && animCfg.motions.idle && animCfg.motions.idle.frames) || 4;
+            const animState = {
+              monsterId: enemy.monster_id,
+              motion: "idle",
+              queuedMotion: null,
+              frameIndex: idx % idleFrames,
+              elapsedMs: (idx * 75) % 160,
+              canvas: canvasEl,
+              card,
+              lastDrawnKey: "",
+            };
+            enemyAnimStates.set(enemy.instance_id, animState);
+            const idleImg = preloadAnimImage(animCfg.motions.idle.sheetUrl);
+            if (idleImg && !idleImg.complete) {
+              idleImg.addEventListener("load", () => drawEnemyAnimFrame(animState, true), { once: true });
+            } else {
+              drawEnemyAnimFrame(animState, true);
+            }
+            ensureAnimLoopStarted();
+          }
+
+          prevEnemyHpByInstance.set(enemy.instance_id, enemy.hp);
+
           const infoBtn = card.querySelector(".enemy-info-btn");
           if (infoBtn) {
             infoBtn.addEventListener("click", (ev) => {
@@ -300,6 +660,17 @@
           });
           arena.appendChild(card);
         });
+      }
+
+      // Trigger one-shot enemy attack animation on real enemy attack prompt onset
+      if (battle.phase === "enemy_dodge" && dodgePrompt && dodgePrompt.enemy_instance_id) {
+        const atkKey = `${battle.wave_index}|${dodgePrompt.enemy_instance_id}|${dodgePrompt.skill_name}|${dodgePrompt.hit_index}/${dodgePrompt.total_hits}`;
+        if (atkKey !== lastAttackPromptKey) {
+          lastAttackPromptKey = atkKey;
+          playEnemyMotion(dodgePrompt.enemy_instance_id, "attack", { queueIfHurt: true });
+        }
+      } else {
+        lastAttackPromptKey = "";
       }
 
       battle.enemies.forEach((enemy, idx) => {
@@ -330,6 +701,16 @@
         const ghostEl = card.querySelector(".enemy-hp-ghost");
         if (fillEl) fillEl.style.width = `${hpPct}%`;
         if (ghostEl) ghostEl.style.width = `${hpPct}%`;
+
+        // Also trigger hurt animation on non-VFX real damage (e.g. poison tick or ally splash)
+        const prevHp = prevEnemyHpByInstance.get(enemy.instance_id);
+        if (typeof prevHp === "number" && enemy.hp < prevHp) {
+          const animState = enemyAnimStates.get(enemy.instance_id);
+          if (animState && animState.motion !== "hurt") {
+            playEnemyMotion(enemy.instance_id, "hurt");
+          }
+        }
+        prevEnemyHpByInstance.set(enemy.instance_id, enemy.hp);
 
         const infoWrap = card.querySelector(".enemy-info-wrap");
         if (infoWrap) infoWrap.classList.toggle("open", isInfoOpen);
@@ -411,7 +792,7 @@
       const toastsSig =
         "T:" +
         activeToasts
-          .map((t) => `${t.id}:${t.expiresAt - nowMs <= 1400 ? 1 : 0}`)
+          .map((t) => `${t.id}:${t.expiresAt - nowMs <= 1500 ? 1 : 0}`)
           .join("|");
       if (toastsSig !== lastToastsSig) {
         lastToastsSig = toastsSig;
@@ -419,7 +800,7 @@
         logsEl.innerHTML = "";
         activeToasts.forEach((t) => {
           const div = document.createElement("div");
-          const fading = t.expiresAt - nowMs <= 1400;
+          const fading = t.expiresAt - nowMs <= 1500;
           div.className = `log-entry${fading ? " fading" : ""}`;
           div.textContent = `▶ ${t.text}`;
           logsEl.appendChild(div);
@@ -428,7 +809,7 @@
       }
     }
 
-    // Region 6: Player HP, MP, statuses, and clickable skill state
+    // Region 6: Player HP, MP, statuses, and skill strip state
     const p = battle.player;
     const pHpPct = p.max_hp > 0 ? Math.round((p.hp / p.max_hp) * 100) : 0;
     const pMpPct = p.max_mp > 0 ? Math.round((p.mp / p.max_mp) * 100) : 0;
@@ -439,9 +820,13 @@
 
     document.querySelectorAll(".skill-chip[data-pose]").forEach((btn) => {
       const cost = Number(btn.dataset.mp || 0);
-      const canUse = battle.phase === "player_turn" && p.mp >= cost;
+      const isPlayerTurn = battle.phase === "player_turn";
+      const canUse = isPlayerTurn && p.mp >= cost;
+      const isMatched = canUse && state.recognized_pose === btn.dataset.pose;
       btn.classList.toggle("insufficient-mp", p.mp < cost);
+      btn.classList.toggle("turn-locked", !isPlayerTurn);
       btn.classList.toggle("ready-cast", canUse);
+      btn.classList.toggle("pose-matched", isMatched);
     });
 
     const pStatuses = el("player-statuses");
@@ -550,6 +935,9 @@
       openEnemyInfoIndex = null;
       lastEnemiesSig = "";
       lastEnemyRosterKey = "";
+      lastAttackPromptKey = "";
+      enemyAnimStates.clear();
+      prevEnemyHpByInstance.clear();
       activeVfxByEnemy.clear();
       deferredTransitionActive = false;
       deferredState = null;
@@ -579,7 +967,10 @@
     el("modal-help").classList.toggle("hidden", screen !== "title_help" && screen !== "battle_help");
     el("modal-settings").classList.toggle("hidden", screen !== "battle_settings");
     el("overlay-camera-error").classList.toggle("hidden", screen !== "battle_camera_error");
-    el("overlay-result").classList.toggle("hidden", screen !== "result_win" && screen !== "result_lose");
+    const resultOverlay = el("overlay-result");
+    resultOverlay.classList.toggle("hidden", screen !== "result_win" && screen !== "result_lose");
+    resultOverlay.classList.toggle("result-win", screen === "result_win");
+    resultOverlay.classList.toggle("result-lose", screen === "result_lose");
 
     el("btn-toggle-mute").textContent = state.muted ? "効果音: OFF (ミュート)" : "効果音: ON";
     el("camera-error-message").textContent = state.error_message || "カメラ映像を取得できませんでした。";
@@ -617,6 +1008,8 @@
       screen === "battle" &&
       state.battle &&
       state.battle.phase === "enemy_dodge";
+    const handHudEl = el("region-hand-hud");
+    if (handHudEl) handHudEl.classList.toggle("dodge-active", Boolean(isDodge));
     el("region-target-pose").classList.toggle("dodge-active", Boolean(isDodge));
     el("region-game").classList.toggle("dodge-active", Boolean(isDodge));
   }
@@ -642,26 +1035,6 @@
     el("btn-retry-camera").addEventListener("click", () => sendCommand("retry_camera"));
     el("btn-camera-error-title").addEventListener("click", () => sendCommand("return_title"));
     el("btn-result-title").addEventListener("click", () => sendCommand("return_title"));
-
-    document.querySelectorAll(".skill-chip[data-pose]").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        sendCommand("trigger_pose", { pose_id: btn.dataset.pose });
-      });
-    });
-
-    el("region-target-pose").addEventListener("click", () => {
-      const prompt = latestState && latestState.battle && latestState.battle.dodge_prompt;
-      if (prompt && prompt.target_pose) {
-        sendCommand("trigger_pose", { pose_id: prompt.target_pose });
-      }
-    });
-
-    el("dodge-inline-card").addEventListener("click", () => {
-      const prompt = latestState && latestState.battle && latestState.battle.dodge_prompt;
-      if (prompt && prompt.target_pose) {
-        sendCommand("trigger_pose", { pose_id: prompt.target_pose });
-      }
-    });
 
     el("btn-toggle-dialog").addEventListener("click", (ev) => {
       ev.stopPropagation();
@@ -752,6 +1125,8 @@
   }
 
   buildHelpGrid();
+  loadMonsterCatalog();
+  loadMonsterAnimManifest();
   setupListeners();
   pollState();
   setInterval(pollState, 100);

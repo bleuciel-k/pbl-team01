@@ -363,19 +363,19 @@ _PLAYER_SKILL_SPECS: dict[SkillId, dict[str, Any]] = {
         "name": "一刀両断",
         "mp_cost": 0,
         "power_rate": 1.0,
-        "acc": 0.9,
+        "acc": 1.1,
     },
     SkillId.SEIKEN_ZUKI: {
         "name": "正拳突き",
         "mp_cost": 0,
         "power_rate": 1.4,
-        "acc": 0.5,
+        "acc": 0.8,
     },
     SkillId.MAGIC_SHOT: {
         "name": "マジックショット",
         "mp_cost": 15,
         "power_rate": 0.8,
-        "acc": 0.9,
+        "acc": 1.1,
     },
     SkillId.LOVE_AND_PEACE: {
         "name": "ラブアンドピース",

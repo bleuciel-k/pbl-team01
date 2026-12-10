@@ -474,25 +474,6 @@ class GameSessionController:
                 self._enqueue_sound_events(["select"])
                 return self.get_state()
 
-            if command == "trigger_pose" and self._screen == ScreenState.BATTLE:
-                if self._battle_active and self._engine is not None:
-                    raw_pose = args.get("pose_id")
-                    try:
-                        pose_id = PoseId(raw_pose)
-                    except (ValueError, TypeError):
-                        return self.get_state()
-                    snapshot = self._engine.get_snapshot()
-                    now = time.monotonic()
-                    if snapshot.phase == GamePhase.PLAYER_TURN:
-                        self._execute_player_pose_with_vfx(pose_id, now)
-                    elif (
-                        snapshot.phase == GamePhase.ENEMY_DODGE
-                        and snapshot.dodge_prompt is not None
-                        and pose_id == snapshot.dodge_prompt.target_pose
-                    ):
-                        self._resolve_enemy_dodge_with_vfx(True, now)
-                return self.get_state()
-
             if command == "return_title" and self._screen in (
                 ScreenState.BATTLE_SETTINGS,
                 ScreenState.BATTLE_CAMERA_ERROR,
@@ -594,8 +575,8 @@ class GameSessionController:
             )
             self._latest_pose = pose_result
             hold_state = self._tracker.update(pose_result.pose_id, now)
-
             snapshot = self._engine.get_snapshot()
+
             if snapshot.phase == GamePhase.ENEMY_TURN_PREPARE:
                 self._advance_enemy_prepare(now)
             elif snapshot.phase == GamePhase.PLAYER_TURN:

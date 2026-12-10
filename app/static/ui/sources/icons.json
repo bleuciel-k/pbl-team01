@@ -1,0 +1,171 @@
+{
+  "version": 1,
+  "name": "icons",
+  "canvas": [
+    12,
+    12
+  ],
+  "pivot": [
+    0,
+    0
+  ],
+  "palette": {
+    "k": "#0a080f",
+    "v": "#0d0a12",
+    "d": "#14101c",
+    "i": "#2a2536",
+    "I": "#443e54",
+    "L": "#68627a",
+    "b": "#291c14",
+    "B": "#593e28",
+    "m": "#8c653e",
+    "M": "#bfa065",
+    "g": "#cfa03c",
+    "G": "#f4cf6a",
+    "Y": "#fff2b2",
+    "l": "#161011",
+    "e": "#241a18",
+    "E": "#362823",
+    "s": "#523c2d",
+    "p": "#61482c",
+    "P": "#947449",
+    "a": "#cbb488",
+    "A": "#dfd0ac",
+    "r": "#4a1018",
+    "R": "#8f242c",
+    "c": "#c9403e",
+    "C": "#e86f5e",
+    "u": "#132340",
+    "U": "#274a7a",
+    "n": "#487cb8",
+    "N": "#8ac0ed"
+  },
+  "frames": [
+    {
+      "name": "icon-hp",
+      "duration_ms": 100,
+      "rows": [
+        "............",
+        "..kk....kk..",
+        ".kCCk..kRRk.",
+        "kCcRckkRRRRk",
+        "kCcRRRRRRRRk",
+        "kCRRRRRRRrRk",
+        ".kRRRRRRrrk.",
+        "..kRRRRrrk..",
+        "...kRRrrk...",
+        "....krrk....",
+        ".....kk.....",
+        "............"
+      ]
+    },
+    {
+      "name": "icon-mp",
+      "duration_ms": 100,
+      "rows": [
+        ".....kk.....",
+        "....kNNk....",
+        "...kNnnUk...",
+        "..kNnnUUUk..",
+        ".kNnnUUUUuk.",
+        ".kNnUUUUuuk.",
+        "..kUUUUuuk..",
+        "...kUUuuk...",
+        "....kuuk....",
+        ".....kk.....",
+        "............",
+        "............"
+      ]
+    },
+    {
+      "name": "icon-hand-on",
+      "duration_ms": 100,
+      "rows": [
+        "....kk.kk...",
+        "...kYGkkGk..",
+        "..kkGkkGkk..",
+        ".kGYGGGGkGk.",
+        ".kGGGGGGGgk.",
+        ".kGGGGggGGk.",
+        ".kGGGgggggk.",
+        "..kGGggggk..",
+        "..kGggggk...",
+        "...kgggk....",
+        "....kkk.....",
+        "............"
+      ]
+    },
+    {
+      "name": "icon-hand-off",
+      "duration_ms": 100,
+      "rows": [
+        "....kk.kk...",
+        "...kIkkIk...",
+        "..kkIkkIkk..",
+        ".kIiIIIIkIk.",
+        ".kIIIIiiiIk.",
+        ".kIIiiiiiik.",
+        ".kIiiiiiddk.",
+        "..kIiddddk..",
+        "..kIddddk...",
+        "...kdddk....",
+        "....kkk.....",
+        "............"
+      ]
+    },
+    {
+      "name": "icon-info",
+      "duration_ms": 100,
+      "rows": [
+        "..kkkkkkkk..",
+        ".kMMMMMMMMk.",
+        "kMBBkkkkBBmk",
+        "kMBkGGGGkBmk",
+        "kMBBkkkkBBmk",
+        "kMBkGGGGkBmk",
+        "kMBkGGGGkBmk",
+        "kMBkGGGGkBmk",
+        "kMBkGGGGkBmk",
+        "kMBBkkkkBBmk",
+        ".kbbbbbbbbk.",
+        "..kkkkkkkk.."
+      ]
+    },
+    {
+      "name": "icon-sword",
+      "duration_ms": 100,
+      "rows": [
+        ".........kkk",
+        "........kLLk",
+        ".......kLIk.",
+        "......kLIk..",
+        ".....kLIk...",
+        "..kkkLIk....",
+        ".kMGkIk.....",
+        "..kkGk......",
+        "..kGkbk.....",
+        ".kMk.kk.....",
+        "kkk.........",
+        "............"
+      ]
+    },
+    {
+      "name": "icon-shield",
+      "duration_ms": 100,
+      "rows": [
+        ".kkkkkkkkkk.",
+        "kLLIIIIIIidk",
+        "kLIgggggIidk",
+        "kLIgGGggIidk",
+        "kLIgggggIidk",
+        "kLIgGgggIidk",
+        ".kIgggggIdk.",
+        ".kIigggIidk.",
+        "..kIigIidk..",
+        "...kIIidk...",
+        "....kkdk....",
+        ".....kk....."
+      ]
+    }
+  ]
+}
