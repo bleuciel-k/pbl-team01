@@ -243,8 +243,8 @@ class DodgePrompt:
     enemy_name: str
     skill_name: str
     target_pose: PoseId
-    time_limit_seconds: float = 3.0
-    remaining_seconds: float = 3.0
+    time_limit_seconds: float = 1.5
+    remaining_seconds: float = 1.5
     hit_index: int = 1
     total_hits: int = 1
 

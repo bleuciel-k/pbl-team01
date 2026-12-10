@@ -478,7 +478,7 @@ class TestGameSessionControllerT012(unittest.TestCase):
 
 
 class TestGameSessionControllerT013(unittest.TestCase):
-    """T-013: Frame processing, 3-second dodge timer, and background loop (DES-009)."""
+    """T-013: Frame processing, 1.5-second dodge timer, and background loop (DES-009)."""
 
     def test_REQ_004_REQ_005_process_frame_encodes_jpeg_and_executes_skill_after_2_5s_hold(self) -> None:
         """REQ-004, REQ-005: process_frame() encodes JPEG and executes skill after 2.5s continuous hold (AC-004-2, AC-005-1)."""
@@ -540,13 +540,13 @@ class TestGameSessionControllerT013(unittest.TestCase):
         hp_before = state["battle"]["player"]["hp"]
 
         clf.default_pose = target_pose
-        ctrl.process_frame(frame, now=3.0)
-        state = ctrl.process_frame(frame, now=4.5)
+        ctrl.process_frame(frame, now=2.5)
+        state = ctrl.process_frame(frame, now=4.0)
         self.assertEqual(state["battle"]["player"]["hp"], hp_before)
         self.assertIn("dodge_success", state["se_queue"])
 
     def test_REQ_006_enemy_dodge_timeout_matches_and_mismatches(self) -> None:
-        """REQ-006: At 3.0s timeout, matching pose dodges (True) and mismatching pose takes damage (False) (AC-006-2, AC-006-3)."""
+        """REQ-006: At 1.5s timeout, matching pose dodges (True) and mismatching pose takes damage (False) (AC-006-2, AC-006-3)."""
         clf = FakeClassifier(default_pose=PoseId.PEACE)
         ctrl, _, _, _, _ = _make_controller(classifier=clf)
         ctrl.startup()
@@ -561,16 +561,16 @@ class TestGameSessionControllerT013(unittest.TestCase):
         clf.default_pose = wrong_pose
         hp_before = state["battle"]["player"]["hp"]
         ctrl.process_frame(frame, now=3.0)
-        state = ctrl.process_frame(frame, now=6.0)
+        state = ctrl.process_frame(frame, now=4.5)
         self.assertLessEqual(state["battle"]["player"]["hp"], hp_before)
 
         if state["battle"]["phase"] == GamePhase.ENEMY_DODGE.value:
             next_target = PoseId(state["battle"]["dodge_prompt"]["target_pose"])
             hp_before_2 = state["battle"]["player"]["hp"]
             clf.default_pose = None
-            ctrl.process_frame(frame, now=6.5)
+            ctrl.process_frame(frame, now=5.0)
             clf.default_pose = next_target
-            state = ctrl.process_frame(frame, now=9.5)
+            state = ctrl.process_frame(frame, now=6.5)
             self.assertEqual(state["battle"]["player"]["hp"], hp_before_2)
             self.assertIn("dodge_success", state["se_queue"])
 
@@ -587,24 +587,24 @@ class TestGameSessionControllerT013(unittest.TestCase):
         self.assertEqual(state["battle"]["phase"], GamePhase.ENEMY_DODGE.value)
 
         clf.default_pose = None
-        state = ctrl.process_frame(frame, now=3.5)
+        state = ctrl.process_frame(frame, now=3.0)
         self.assertAlmostEqual(
-            state["battle"]["dodge_prompt"]["remaining_seconds"], 2.0, places=2
+            state["battle"]["dodge_prompt"]["remaining_seconds"], 1.0, places=2
         )
 
         target_pose = PoseId(state["battle"]["dodge_prompt"]["target_pose"])
         clf.default_pose = target_pose
         ctrl.handle_command("open_help")
-        state = ctrl.process_frame(frame, now=13.5)
+        state = ctrl.process_frame(frame, now=13.0)
         self.assertEqual(state["screen"], ScreenState.BATTLE_HELP.value)
         self.assertAlmostEqual(
-            state["battle"]["dodge_prompt"]["remaining_seconds"], 2.0, places=2
+            state["battle"]["dodge_prompt"]["remaining_seconds"], 1.0, places=2
         )
 
         state = ctrl.handle_command("close_help")
         self.assertEqual(state["screen"], ScreenState.BATTLE.value)
         self.assertAlmostEqual(
-            state["battle"]["dodge_prompt"]["remaining_seconds"], 2.0, places=2
+            state["battle"]["dodge_prompt"]["remaining_seconds"], 1.0, places=2
         )
         self.assertEqual(state["hold_elapsed"], 0.0)
 

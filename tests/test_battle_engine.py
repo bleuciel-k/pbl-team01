@@ -1152,7 +1152,7 @@ class TestBattleEngineEnemyTurnAndDodge(unittest.TestCase):
     def test_REQ_006_REQ_008_alive_enemy_order_skips_dead_and_resolves_dodge_success_and_failure(
         self,
     ) -> None:
-        """REQ-006, REQ-008: Alive enemies act in order, dead enemies are skipped, dodge prompt has 3.0s limit (AC-006-1, AC-006-2, AC-006-3, AC-008-3)."""
+        """REQ-006, REQ-008: Alive enemies act in order, dead enemies are skipped, dodge prompt has 1.5s limit (AC-006-1, AC-006-2, AC-006-3, AC-008-3)."""
         # choice_indices: [0 (start_battle pattern), 2 (enemy 0 dodge pose GUN), 7 (enemy 2 dodge pose GOOD)]
         engine = self._make_engine(
             [["slime_01", "ghost_02", "goblin_09"], ["slime_01"], ["slime_01"]],
@@ -1167,7 +1167,7 @@ class TestBattleEngineEnemyTurnAndDodge(unittest.TestCase):
         engine._enemies[1].alive = False
         engine._phase = GamePhase.ENEMY_TURN_PREPARE
 
-        # Enemy 0 (slime_01): prepare attack -> DodgePrompt 3.0s
+        # Enemy 0 (slime_01): prepare attack -> DodgePrompt 1.5s
         prep0 = engine.prepare_next_enemy_action()
         self.assertTrue(prep0.accepted)
         self.assertEqual(prep0.snapshot.phase, GamePhase.ENEMY_DODGE)
@@ -1179,8 +1179,8 @@ class TestBattleEngineEnemyTurnAndDodge(unittest.TestCase):
         self.assertEqual(prompt0.skill_name, "こうげき")
         self.assertIn(prompt0.target_pose, ALL_DODGE_POSES)
         self.assertEqual(prompt0.target_pose, ALL_DODGE_POSES[2])
-        self.assertEqual(prompt0.time_limit_seconds, 3.0)
-        self.assertEqual(prompt0.remaining_seconds, 3.0)
+        self.assertEqual(prompt0.time_limit_seconds, 1.5)
+        self.assertEqual(prompt0.remaining_seconds, 1.5)
         self.assertEqual(prompt0.hit_index, 1)
         self.assertEqual(prompt0.total_hits, 1)
 
@@ -1947,7 +1947,7 @@ class TestBattleEngineEnemyTurnAndDodge(unittest.TestCase):
         e0_prep = real_engine.prepare_next_enemy_action()
         self.assertEqual(e0_prep.snapshot.phase, GamePhase.ENEMY_DODGE)
         serialized = json.dumps(e0_prep.snapshot.to_dict(), ensure_ascii=False)
-        self.assertIn('"time_limit_seconds": 3.0', serialized)
+        self.assertIn('"time_limit_seconds": 1.5', serialized)
         e0_res = real_engine.resolve_enemy_dodge(True)
         self.assertEqual(e0_res.snapshot.phase, GamePhase.ENEMY_TURN_PREPARE)
 
