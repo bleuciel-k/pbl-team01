@@ -1,0 +1,753 @@
+{
+  "version": 1,
+  "monsters": {
+    "slime_01": {
+      "frameWidth": 256,
+      "frameHeight": 256,
+      "pivot": [
+        128,
+        236
+      ],
+      "pixelated": false,
+      "portraitUrl": "/assets/enemy/assets/anim/slime_01/portrait.png",
+      "portraitSize": 32,
+      "motions": {
+        "idle": {
+          "sheetUrl": "/assets/enemy/assets/anim/slime_01/idle.png",
+          "frames": 4,
+          "durationsMs": [
+            220,
+            200,
+            220,
+            200
+          ],
+          "loop": true
+        },
+        "attack": {
+          "sheetUrl": "/assets/enemy/assets/anim/slime_01/attack.png",
+          "frames": 4,
+          "durationsMs": [
+            120,
+            120,
+            150,
+            130
+          ],
+          "loop": false
+        },
+        "hurt": {
+          "sheetUrl": "/assets/enemy/assets/anim/slime_01/hurt.png",
+          "frames": 2,
+          "durationsMs": [
+            220,
+            240
+          ],
+          "loop": false
+        }
+      }
+    },
+    "ghost_02": {
+      "frameWidth": 256,
+      "frameHeight": 256,
+      "pivot": [
+        128,
+        132
+      ],
+      "pixelated": false,
+      "portraitUrl": "/assets/enemy/assets/anim/ghost_02/portrait.png",
+      "portraitSize": 32,
+      "motions": {
+        "idle": {
+          "sheetUrl": "/assets/enemy/assets/anim/ghost_02/idle.png",
+          "frames": 4,
+          "durationsMs": [
+            220,
+            230,
+            220,
+            230
+          ],
+          "loop": true
+        },
+        "attack": {
+          "sheetUrl": "/assets/enemy/assets/anim/ghost_02/attack.png",
+          "frames": 4,
+          "durationsMs": [
+            125,
+            115,
+            155,
+            125
+          ],
+          "loop": false
+        },
+        "hurt": {
+          "sheetUrl": "/assets/enemy/assets/anim/ghost_02/hurt.png",
+          "frames": 2,
+          "durationsMs": [
+            220,
+            240
+          ],
+          "loop": false
+        }
+      }
+    },
+    "mummy_03": {
+      "frameWidth": 256,
+      "frameHeight": 256,
+      "pivot": [
+        128,
+        236
+      ],
+      "pixelated": false,
+      "portraitUrl": "/assets/enemy/assets/anim/mummy_03/portrait.png",
+      "portraitSize": 32,
+      "motions": {
+        "idle": {
+          "sheetUrl": "/assets/enemy/assets/anim/mummy_03/idle.png",
+          "frames": 4,
+          "durationsMs": [
+            230,
+            220,
+            230,
+            220
+          ],
+          "loop": true
+        },
+        "attack": {
+          "sheetUrl": "/assets/enemy/assets/anim/mummy_03/attack.png",
+          "frames": 4,
+          "durationsMs": [
+            125,
+            115,
+            155,
+            125
+          ],
+          "loop": false
+        },
+        "hurt": {
+          "sheetUrl": "/assets/enemy/assets/anim/mummy_03/hurt.png",
+          "frames": 2,
+          "durationsMs": [
+            220,
+            240
+          ],
+          "loop": false
+        }
+      }
+    },
+    "zombie_04": {
+      "frameWidth": 256,
+      "frameHeight": 256,
+      "pivot": [
+        128,
+        236
+      ],
+      "pixelated": false,
+      "portraitUrl": "/assets/enemy/assets/anim/zombie_04/portrait.png",
+      "portraitSize": 32,
+      "motions": {
+        "idle": {
+          "sheetUrl": "/assets/enemy/assets/anim/zombie_04/idle.png",
+          "frames": 4,
+          "durationsMs": [
+            230,
+            220,
+            230,
+            220
+          ],
+          "loop": true
+        },
+        "attack": {
+          "sheetUrl": "/assets/enemy/assets/anim/zombie_04/attack.png",
+          "frames": 4,
+          "durationsMs": [
+            125,
+            115,
+            155,
+            125
+          ],
+          "loop": false
+        },
+        "hurt": {
+          "sheetUrl": "/assets/enemy/assets/anim/zombie_04/hurt.png",
+          "frames": 2,
+          "durationsMs": [
+            220,
+            240
+          ],
+          "loop": false
+        }
+      }
+    },
+    "ghost_knight_05": {
+      "frameWidth": 256,
+      "frameHeight": 256,
+      "pivot": [
+        128,
+        236
+      ],
+      "pixelated": false,
+      "portraitUrl": "/assets/enemy/assets/anim/ghost_knight_05/portrait.png",
+      "portraitSize": 32,
+      "motions": {
+        "idle": {
+          "sheetUrl": "/assets/enemy/assets/anim/ghost_knight_05/idle.png",
+          "frames": 4,
+          "durationsMs": [
+            230,
+            220,
+            230,
+            220
+          ],
+          "loop": true
+        },
+        "attack": {
+          "sheetUrl": "/assets/enemy/assets/anim/ghost_knight_05/attack.png",
+          "frames": 4,
+          "durationsMs": [
+            125,
+            115,
+            155,
+            125
+          ],
+          "loop": false
+        },
+        "hurt": {
+          "sheetUrl": "/assets/enemy/assets/anim/ghost_knight_05/hurt.png",
+          "frames": 2,
+          "durationsMs": [
+            220,
+            240
+          ],
+          "loop": false
+        }
+      }
+    },
+    "madman_06": {
+      "frameWidth": 256,
+      "frameHeight": 256,
+      "pivot": [
+        128,
+        236
+      ],
+      "pixelated": false,
+      "portraitUrl": "/assets/enemy/assets/anim/madman_06/portrait.png",
+      "portraitSize": 32,
+      "motions": {
+        "idle": {
+          "sheetUrl": "/assets/enemy/assets/anim/madman_06/idle.png",
+          "frames": 4,
+          "durationsMs": [
+            180,
+            170,
+            180,
+            170
+          ],
+          "loop": true
+        },
+        "attack": {
+          "sheetUrl": "/assets/enemy/assets/anim/madman_06/attack.png",
+          "frames": 4,
+          "durationsMs": [
+            125,
+            115,
+            155,
+            125
+          ],
+          "loop": false
+        },
+        "hurt": {
+          "sheetUrl": "/assets/enemy/assets/anim/madman_06/hurt.png",
+          "frames": 2,
+          "durationsMs": [
+            220,
+            240
+          ],
+          "loop": false
+        }
+      }
+    },
+    "golem_07": {
+      "frameWidth": 256,
+      "frameHeight": 256,
+      "pivot": [
+        128,
+        236
+      ],
+      "pixelated": false,
+      "portraitUrl": "/assets/enemy/assets/anim/golem_07/portrait.png",
+      "portraitSize": 32,
+      "motions": {
+        "idle": {
+          "sheetUrl": "/assets/enemy/assets/anim/golem_07/idle.png",
+          "frames": 4,
+          "durationsMs": [
+            280,
+            260,
+            280,
+            260
+          ],
+          "loop": true
+        },
+        "attack": {
+          "sheetUrl": "/assets/enemy/assets/anim/golem_07/attack.png",
+          "frames": 4,
+          "durationsMs": [
+            125,
+            115,
+            155,
+            125
+          ],
+          "loop": false
+        },
+        "hurt": {
+          "sheetUrl": "/assets/enemy/assets/anim/golem_07/hurt.png",
+          "frames": 2,
+          "durationsMs": [
+            220,
+            240
+          ],
+          "loop": false
+        }
+      }
+    },
+    "yukionna_08": {
+      "frameWidth": 256,
+      "frameHeight": 256,
+      "pivot": [
+        128,
+        132
+      ],
+      "pixelated": false,
+      "portraitUrl": "/assets/enemy/assets/anim/yukionna_08/portrait.png",
+      "portraitSize": 32,
+      "motions": {
+        "idle": {
+          "sheetUrl": "/assets/enemy/assets/anim/yukionna_08/idle.png",
+          "frames": 4,
+          "durationsMs": [
+            220,
+            230,
+            220,
+            230
+          ],
+          "loop": true
+        },
+        "attack": {
+          "sheetUrl": "/assets/enemy/assets/anim/yukionna_08/attack.png",
+          "frames": 4,
+          "durationsMs": [
+            125,
+            115,
+            155,
+            125
+          ],
+          "loop": false
+        },
+        "hurt": {
+          "sheetUrl": "/assets/enemy/assets/anim/yukionna_08/hurt.png",
+          "frames": 2,
+          "durationsMs": [
+            220,
+            240
+          ],
+          "loop": false
+        }
+      }
+    },
+    "goblin_09": {
+      "frameWidth": 256,
+      "frameHeight": 256,
+      "pivot": [
+        128,
+        236
+      ],
+      "pixelated": false,
+      "portraitUrl": "/assets/enemy/assets/anim/goblin_09/portrait.png",
+      "portraitSize": 32,
+      "motions": {
+        "idle": {
+          "sheetUrl": "/assets/enemy/assets/anim/goblin_09/idle.png",
+          "frames": 4,
+          "durationsMs": [
+            180,
+            170,
+            180,
+            170
+          ],
+          "loop": true
+        },
+        "attack": {
+          "sheetUrl": "/assets/enemy/assets/anim/goblin_09/attack.png",
+          "frames": 4,
+          "durationsMs": [
+            125,
+            115,
+            155,
+            125
+          ],
+          "loop": false
+        },
+        "hurt": {
+          "sheetUrl": "/assets/enemy/assets/anim/goblin_09/hurt.png",
+          "frames": 2,
+          "durationsMs": [
+            220,
+            240
+          ],
+          "loop": false
+        }
+      }
+    },
+    "skeleton_10": {
+      "frameWidth": 256,
+      "frameHeight": 256,
+      "pivot": [
+        128,
+        236
+      ],
+      "pixelated": false,
+      "portraitUrl": "/assets/enemy/assets/anim/skeleton_10/portrait.png",
+      "portraitSize": 32,
+      "motions": {
+        "idle": {
+          "sheetUrl": "/assets/enemy/assets/anim/skeleton_10/idle.png",
+          "frames": 4,
+          "durationsMs": [
+            230,
+            220,
+            230,
+            220
+          ],
+          "loop": true
+        },
+        "attack": {
+          "sheetUrl": "/assets/enemy/assets/anim/skeleton_10/attack.png",
+          "frames": 4,
+          "durationsMs": [
+            125,
+            115,
+            155,
+            125
+          ],
+          "loop": false
+        },
+        "hurt": {
+          "sheetUrl": "/assets/enemy/assets/anim/skeleton_10/hurt.png",
+          "frames": 2,
+          "durationsMs": [
+            220,
+            240
+          ],
+          "loop": false
+        }
+      }
+    },
+    "siren_11": {
+      "frameWidth": 256,
+      "frameHeight": 256,
+      "pivot": [
+        128,
+        132
+      ],
+      "pixelated": false,
+      "portraitUrl": "/assets/enemy/assets/anim/siren_11/portrait.png",
+      "portraitSize": 32,
+      "motions": {
+        "idle": {
+          "sheetUrl": "/assets/enemy/assets/anim/siren_11/idle.png",
+          "frames": 4,
+          "durationsMs": [
+            220,
+            230,
+            220,
+            230
+          ],
+          "loop": true
+        },
+        "attack": {
+          "sheetUrl": "/assets/enemy/assets/anim/siren_11/attack.png",
+          "frames": 4,
+          "durationsMs": [
+            125,
+            115,
+            155,
+            125
+          ],
+          "loop": false
+        },
+        "hurt": {
+          "sheetUrl": "/assets/enemy/assets/anim/siren_11/hurt.png",
+          "frames": 2,
+          "durationsMs": [
+            220,
+            240
+          ],
+          "loop": false
+        }
+      }
+    },
+    "reaper_12": {
+      "frameWidth": 256,
+      "frameHeight": 256,
+      "pivot": [
+        128,
+        132
+      ],
+      "pixelated": false,
+      "portraitUrl": "/assets/enemy/assets/anim/reaper_12/portrait.png",
+      "portraitSize": 32,
+      "motions": {
+        "idle": {
+          "sheetUrl": "/assets/enemy/assets/anim/reaper_12/idle.png",
+          "frames": 4,
+          "durationsMs": [
+            220,
+            230,
+            220,
+            230
+          ],
+          "loop": true
+        },
+        "attack": {
+          "sheetUrl": "/assets/enemy/assets/anim/reaper_12/attack.png",
+          "frames": 4,
+          "durationsMs": [
+            125,
+            115,
+            155,
+            125
+          ],
+          "loop": false
+        },
+        "hurt": {
+          "sheetUrl": "/assets/enemy/assets/anim/reaper_12/hurt.png",
+          "frames": 2,
+          "durationsMs": [
+            220,
+            240
+          ],
+          "loop": false
+        }
+      }
+    },
+    "dracula_13": {
+      "frameWidth": 256,
+      "frameHeight": 256,
+      "pivot": [
+        128,
+        236
+      ],
+      "pixelated": false,
+      "portraitUrl": "/assets/enemy/assets/anim/dracula_13/portrait.png",
+      "portraitSize": 32,
+      "motions": {
+        "idle": {
+          "sheetUrl": "/assets/enemy/assets/anim/dracula_13/idle.png",
+          "frames": 4,
+          "durationsMs": [
+            230,
+            220,
+            230,
+            220
+          ],
+          "loop": true
+        },
+        "attack": {
+          "sheetUrl": "/assets/enemy/assets/anim/dracula_13/attack.png",
+          "frames": 4,
+          "durationsMs": [
+            125,
+            115,
+            155,
+            125
+          ],
+          "loop": false
+        },
+        "hurt": {
+          "sheetUrl": "/assets/enemy/assets/anim/dracula_13/hurt.png",
+          "frames": 2,
+          "durationsMs": [
+            220,
+            240
+          ],
+          "loop": false
+        }
+      }
+    },
+    "medusa_14": {
+      "frameWidth": 256,
+      "frameHeight": 256,
+      "pivot": [
+        128,
+        236
+      ],
+      "pixelated": false,
+      "portraitUrl": "/assets/enemy/assets/anim/medusa_14/portrait.png",
+      "portraitSize": 32,
+      "motions": {
+        "idle": {
+          "sheetUrl": "/assets/enemy/assets/anim/medusa_14/idle.png",
+          "frames": 4,
+          "durationsMs": [
+            230,
+            220,
+            230,
+            220
+          ],
+          "loop": true
+        },
+        "attack": {
+          "sheetUrl": "/assets/enemy/assets/anim/medusa_14/attack.png",
+          "frames": 4,
+          "durationsMs": [
+            125,
+            115,
+            155,
+            125
+          ],
+          "loop": false
+        },
+        "hurt": {
+          "sheetUrl": "/assets/enemy/assets/anim/medusa_14/hurt.png",
+          "frames": 2,
+          "durationsMs": [
+            220,
+            240
+          ],
+          "loop": false
+        }
+      }
+    },
+    "dread_angel_15": {
+      "frameWidth": 256,
+      "frameHeight": 256,
+      "pivot": [
+        128,
+        132
+      ],
+      "pixelated": false,
+      "portraitUrl": "/assets/enemy/assets/anim/dread_angel_15/portrait.png",
+      "portraitSize": 32,
+      "motions": {
+        "idle": {
+          "sheetUrl": "/assets/enemy/assets/anim/dread_angel_15/idle.png",
+          "frames": 4,
+          "durationsMs": [
+            220,
+            230,
+            220,
+            230
+          ],
+          "loop": true
+        },
+        "attack": {
+          "sheetUrl": "/assets/enemy/assets/anim/dread_angel_15/attack.png",
+          "frames": 4,
+          "durationsMs": [
+            125,
+            115,
+            155,
+            125
+          ],
+          "loop": false
+        },
+        "hurt": {
+          "sheetUrl": "/assets/enemy/assets/anim/dread_angel_15/hurt.png",
+          "frames": 2,
+          "durationsMs": [
+            220,
+            240
+          ],
+          "loop": false
+        }
+      }
+    },
+    "salvation_demon_16": {
+      "frameWidth": 256,
+      "frameHeight": 256,
+      "pivot": [
+        128,
+        132
+      ],
+      "pixelated": false,
+      "portraitUrl": "/assets/enemy/assets/anim/salvation_demon_16/portrait.png",
+      "portraitSize": 32,
+      "motions": {
+        "idle": {
+          "sheetUrl": "/assets/enemy/assets/anim/salvation_demon_16/idle.png",
+          "frames": 4,
+          "durationsMs": [
+            220,
+            230,
+            220,
+            230
+          ],
+          "loop": true
+        },
+        "attack": {
+          "sheetUrl": "/assets/enemy/assets/anim/salvation_demon_16/attack.png",
+          "frames": 4,
+          "durationsMs": [
+            125,
+            115,
+            155,
+            125
+          ],
+          "loop": false
+        },
+        "hurt": {
+          "sheetUrl": "/assets/enemy/assets/anim/salvation_demon_16/hurt.png",
+          "frames": 2,
+          "durationsMs": [
+            220,
+            240
+          ],
+          "loop": false
+        }
+      }
+    },
+    "demon_king_17": {
+      "frameWidth": 256,
+      "frameHeight": 256,
+      "pivot": [
+        128,
+        236
+      ],
+      "pixelated": false,
+      "portraitUrl": "/assets/enemy/assets/anim/demon_king_17/portrait.png",
+      "portraitSize": 32,
+      "motions": {
+        "idle": {
+          "sheetUrl": "/assets/enemy/assets/anim/demon_king_17/idle.png",
+          "frames": 4,
+          "durationsMs": [
+            280,
+            260,
+            280,
+            260
+          ],
+          "loop": true
+        },
+        "attack": {
+          "sheetUrl": "/assets/enemy/assets/anim/demon_king_17/attack.png",
+          "frames": 4,
+          "durationsMs": [
+            125,
+            115,
+            155,
+            125
+          ],
+          "loop": false
+        },
+        "hurt": {
+          "sheetUrl": "/assets/enemy/assets/anim/demon_king_17/hurt.png",
+          "frames": 2,
+          "durationsMs": [
+            220,
+            240
+          ],
+          "loop": false
+        }
+      }
+    }
+  }
+}

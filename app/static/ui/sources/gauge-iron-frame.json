@@ -1,0 +1,63 @@
+{
+  "version": 1,
+  "name": "gauge-iron-frame",
+  "canvas": [
+    48,
+    12
+  ],
+  "pivot": [
+    0,
+    0
+  ],
+  "palette": {
+    "k": "#0a080f",
+    "v": "#0d0a12",
+    "d": "#14101c",
+    "i": "#2a2536",
+    "I": "#443e54",
+    "L": "#68627a",
+    "b": "#291c14",
+    "B": "#593e28",
+    "m": "#8c653e",
+    "M": "#bfa065",
+    "g": "#cfa03c",
+    "G": "#f4cf6a",
+    "Y": "#fff2b2",
+    "l": "#161011",
+    "e": "#241a18",
+    "E": "#362823",
+    "s": "#523c2d",
+    "p": "#61482c",
+    "P": "#947449",
+    "a": "#cbb488",
+    "A": "#dfd0ac",
+    "r": "#4a1018",
+    "R": "#8f242c",
+    "c": "#c9403e",
+    "C": "#e86f5e",
+    "u": "#132340",
+    "U": "#274a7a",
+    "n": "#487cb8",
+    "N": "#8ac0ed"
+  },
+  "frames": [
+    {
+      "name": "gauge-iron-frame",
+      "duration_ms": 100,
+      "rows": [
+        ".kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk.",
+        "kvLLLLLLLLLLLLLLLIIIIIIIIIIIIIIIIIIIIIIIIIIIIIvk",
+        "kIiiikkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkiiidk",
+        "kIiLikkvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvkiMidk",
+        "kIiiikkvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvkiiidk",
+        "kIiiikkvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvkiiidk",
+        "kIiiikkvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvkiiidk",
+        "kIiiikkvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvkiiidk",
+        "kIidikkvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvkididk",
+        "kiiiikkdddddddddddddddddddddddddddddddddddkiiidk",
+        "kvddddddddddddddddddddddddddddddddddddddddddddvk",
+        ".kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk."
+      ]
+    }
+  ]
+}

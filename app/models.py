@@ -136,7 +136,7 @@ class HoldState:
 
     current_pose: PoseId | None
     elapsed_seconds: float
-    required_seconds: float = 3.0
+    required_seconds: float = 2.5
     confirmed_pose: PoseId | None = None
 
 
@@ -243,8 +243,8 @@ class DodgePrompt:
     enemy_name: str
     skill_name: str
     target_pose: PoseId
-    time_limit_seconds: float = 5.0
-    remaining_seconds: float = 5.0
+    time_limit_seconds: float = 3.0
+    remaining_seconds: float = 3.0
     hit_index: int = 1
     total_hits: int = 1
 

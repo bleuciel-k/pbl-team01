@@ -174,7 +174,7 @@ def _make_controller(
 ) -> tuple[GameSessionController, FakeCamera, FakeClassifier, PoseHoldTracker, BattleEngine]:
     cam = camera if camera is not None else FakeCamera()
     clf = classifier if classifier is not None else FakeClassifier()
-    trk = tracker if tracker is not None else PoseHoldTracker(hold_seconds=3.0)
+    trk = tracker if tracker is not None else PoseHoldTracker(hold_seconds=2.5)
     eng = (
         engine
         if engine is not None
@@ -478,10 +478,10 @@ class TestGameSessionControllerT012(unittest.TestCase):
 
 
 class TestGameSessionControllerT013(unittest.TestCase):
-    """T-013: Frame processing, 5-second dodge timer, and background loop (DES-009)."""
+    """T-013: Frame processing, 3-second dodge timer, and background loop (DES-009)."""
 
-    def test_REQ_004_REQ_005_process_frame_encodes_jpeg_and_executes_skill_after_3s_hold(self) -> None:
-        """REQ-004, REQ-005: process_frame() encodes JPEG and executes skill after 3.0s continuous hold (AC-004-2, AC-005-1)."""
+    def test_REQ_004_REQ_005_process_frame_encodes_jpeg_and_executes_skill_after_2_5s_hold(self) -> None:
+        """REQ-004, REQ-005: process_frame() encodes JPEG and executes skill after 2.5s continuous hold (AC-004-2, AC-005-1)."""
         clf = FakeClassifier(default_pose=PoseId.PEACE)
         ctrl, _, _, _, eng = _make_controller(classifier=clf)
         ctrl.startup()
@@ -494,18 +494,20 @@ class TestGameSessionControllerT013(unittest.TestCase):
         self.assertTrue(ctrl.get_latest_jpeg().startswith(b"\xff\xd8"))
         self.assertEqual(state1["recognized_pose"], PoseId.PEACE.value)
         self.assertAlmostEqual(state1["hold_progress"], 0.0, places=2)
+        self.assertAlmostEqual(state1["hold_required"], 2.5, places=2)
 
-        state2 = ctrl.process_frame(frame, now=11.5)
+        state2 = ctrl.process_frame(frame, now=11.25)
         self.assertAlmostEqual(state2["hold_progress"], 0.5, places=2)
         self.assertEqual(eng.get_snapshot().phase, GamePhase.PLAYER_TURN)
 
-        state3 = ctrl.process_frame(frame, now=13.0)
+        state3 = ctrl.process_frame(frame, now=12.5)
         self.assertLess(state3["battle"]["enemies"][0]["hp"], initial_enemy_hp)
         self.assertEqual(state3["battle"]["phase"], GamePhase.ENEMY_DODGE.value)
         self.assertIsNotNone(state3["battle"]["dodge_prompt"])
+        self.assertAlmostEqual(state3["hold_required"], 1.5, places=2)
 
-    def test_REQ_005_process_frame_does_not_execute_under_3s_or_on_pose_switch(self) -> None:
-        """REQ-005: Switching pose at 2.9s resets hold and does not execute skill (AC-005-3)."""
+    def test_REQ_005_process_frame_does_not_execute_under_2_5s_or_on_pose_switch(self) -> None:
+        """REQ-005: Switching pose at 2.4s resets hold and does not execute skill (AC-005-3)."""
         clf = FakeClassifier()
         ctrl, _, _, _, _ = _make_controller(classifier=clf)
         ctrl.startup()
@@ -515,16 +517,16 @@ class TestGameSessionControllerT013(unittest.TestCase):
         clf.enqueue(PoseId.PEACE)
         ctrl.process_frame(frame, now=1.0)
         clf.enqueue(PoseId.PEACE)
-        state = ctrl.process_frame(frame, now=3.9)
+        state = ctrl.process_frame(frame, now=3.4)
         self.assertEqual(state["battle"]["phase"], GamePhase.PLAYER_TURN.value)
 
         clf.enqueue(PoseId.PUNCH)
-        state = ctrl.process_frame(frame, now=4.0)
+        state = ctrl.process_frame(frame, now=3.5)
         self.assertEqual(state["hold_elapsed"], 0.0)
         self.assertEqual(state["battle"]["phase"], GamePhase.PLAYER_TURN.value)
 
-    def test_REQ_006_enemy_dodge_succeeds_on_3s_continuous_hold(self) -> None:
-        """REQ-006: During ENEMY_DODGE, 3.0s continuous hold of target_pose resolves dodge as True (AC-006-2)."""
+    def test_REQ_006_enemy_dodge_succeeds_on_1_5s_continuous_hold(self) -> None:
+        """REQ-006: During ENEMY_DODGE, 1.5s continuous hold of target_pose resolves dodge as True (AC-006-2)."""
         clf = FakeClassifier(default_pose=PoseId.PEACE)
         ctrl, _, _, _, eng = _make_controller(classifier=clf)
         ctrl.startup()
@@ -532,19 +534,19 @@ class TestGameSessionControllerT013(unittest.TestCase):
 
         frame = np.zeros((48, 64, 3), dtype=np.uint8)
         ctrl.process_frame(frame, now=0.0)
-        state = ctrl.process_frame(frame, now=3.0)
+        state = ctrl.process_frame(frame, now=2.5)
         self.assertEqual(state["battle"]["phase"], GamePhase.ENEMY_DODGE.value)
         target_pose = PoseId(state["battle"]["dodge_prompt"]["target_pose"])
         hp_before = state["battle"]["player"]["hp"]
 
         clf.default_pose = target_pose
-        ctrl.process_frame(frame, now=3.5)
-        state = ctrl.process_frame(frame, now=6.5)
+        ctrl.process_frame(frame, now=3.0)
+        state = ctrl.process_frame(frame, now=4.5)
         self.assertEqual(state["battle"]["player"]["hp"], hp_before)
         self.assertIn("dodge_success", state["se_queue"])
 
     def test_REQ_006_enemy_dodge_timeout_matches_and_mismatches(self) -> None:
-        """REQ-006: At 5.0s timeout, matching pose dodges (True) and mismatching pose takes damage (False) (AC-006-2, AC-006-3)."""
+        """REQ-006: At 3.0s timeout, matching pose dodges (True) and mismatching pose takes damage (False) (AC-006-2, AC-006-3)."""
         clf = FakeClassifier(default_pose=PoseId.PEACE)
         ctrl, _, _, _, _ = _make_controller(classifier=clf)
         ctrl.startup()
@@ -552,23 +554,23 @@ class TestGameSessionControllerT013(unittest.TestCase):
 
         frame = np.zeros((48, 64, 3), dtype=np.uint8)
         ctrl.process_frame(frame, now=0.0)
-        state = ctrl.process_frame(frame, now=3.0)
+        state = ctrl.process_frame(frame, now=2.5)
         target_pose = PoseId(state["battle"]["dodge_prompt"]["target_pose"])
         wrong_pose = PoseId.GOOD if target_pose != PoseId.GOOD else PoseId.OK
 
         clf.default_pose = wrong_pose
         hp_before = state["battle"]["player"]["hp"]
-        ctrl.process_frame(frame, now=3.5)
-        state = ctrl.process_frame(frame, now=8.5)
+        ctrl.process_frame(frame, now=3.0)
+        state = ctrl.process_frame(frame, now=6.0)
         self.assertLessEqual(state["battle"]["player"]["hp"], hp_before)
 
         if state["battle"]["phase"] == GamePhase.ENEMY_DODGE.value:
             next_target = PoseId(state["battle"]["dodge_prompt"]["target_pose"])
             hp_before_2 = state["battle"]["player"]["hp"]
             clf.default_pose = None
-            ctrl.process_frame(frame, now=9.0)
+            ctrl.process_frame(frame, now=6.5)
             clf.default_pose = next_target
-            state = ctrl.process_frame(frame, now=14.0)
+            state = ctrl.process_frame(frame, now=9.5)
             self.assertEqual(state["battle"]["player"]["hp"], hp_before_2)
             self.assertIn("dodge_success", state["se_queue"])
 
@@ -581,28 +583,28 @@ class TestGameSessionControllerT013(unittest.TestCase):
 
         frame = np.zeros((48, 64, 3), dtype=np.uint8)
         ctrl.process_frame(frame, now=0.0)
-        state = ctrl.process_frame(frame, now=3.0)
+        state = ctrl.process_frame(frame, now=2.5)
         self.assertEqual(state["battle"]["phase"], GamePhase.ENEMY_DODGE.value)
 
         clf.default_pose = None
-        state = ctrl.process_frame(frame, now=4.0)
+        state = ctrl.process_frame(frame, now=3.5)
         self.assertAlmostEqual(
-            state["battle"]["dodge_prompt"]["remaining_seconds"], 4.0, places=2
+            state["battle"]["dodge_prompt"]["remaining_seconds"], 2.0, places=2
         )
 
         target_pose = PoseId(state["battle"]["dodge_prompt"]["target_pose"])
         clf.default_pose = target_pose
         ctrl.handle_command("open_help")
-        state = ctrl.process_frame(frame, now=14.0)
+        state = ctrl.process_frame(frame, now=13.5)
         self.assertEqual(state["screen"], ScreenState.BATTLE_HELP.value)
         self.assertAlmostEqual(
-            state["battle"]["dodge_prompt"]["remaining_seconds"], 4.0, places=2
+            state["battle"]["dodge_prompt"]["remaining_seconds"], 2.0, places=2
         )
 
         state = ctrl.handle_command("close_help")
         self.assertEqual(state["screen"], ScreenState.BATTLE.value)
         self.assertAlmostEqual(
-            state["battle"]["dodge_prompt"]["remaining_seconds"], 4.0, places=2
+            state["battle"]["dodge_prompt"]["remaining_seconds"], 2.0, places=2
         )
         self.assertEqual(state["hold_elapsed"], 0.0)
 

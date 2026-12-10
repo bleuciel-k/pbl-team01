@@ -46,34 +46,34 @@ EXPECTED_PATTERNS: dict[Difficulty, list[list[list[str]]]] = {
         [
             ["slime_01", "slime_01"],
             ["mummy_03"],
-            ["slime_01", "mummy_03", "slime_01"],
+            ["ghost_knight_05"],
         ],
         [
             ["ghost_02"],
             ["slime_01", "slime_01", "slime_01"],
-            ["ghost_02", "ghost_02", "ghost_02"],
+            ["golem_07"],
         ],
         [
             ["ghost_02"],
             ["slime_01", "ghost_02", "slime_01"],
-            ["zombie_04"],
+            ["madman_06"],
         ],
     ],
     Difficulty.NORMAL: [
         [
             ["mummy_03", "mummy_03", "mummy_03"],
             ["ghost_knight_05", "ghost_knight_05"],
-            ["skeleton_10", "ghost_knight_05", "skeleton_10"],
+            ["reaper_12"],
         ],
         [
             ["zombie_04", "zombie_04"],
             ["mummy_03", "madman_06", "madman_06", "madman_06", "mummy_03"],
-            ["golem_07", "skeleton_10", "golem_07"],
+            ["medusa_14"],
         ],
         [
             ["slime_01", "ghost_02", "mummy_03", "ghost_02", "slime_01"],
             ["siren_11", "yukionna_08", "siren_11"],
-            ["ghost_knight_05", "yukionna_08", "siren_11"],
+            ["dread_angel_15"],
         ],
         [
             ["mummy_03", "zombie_04", "ghost_02"],
@@ -204,6 +204,19 @@ class TestBattleDataLoader(unittest.TestCase):
 
         self.assertEqual(set(patterns.keys()), set(Difficulty))
         self.assertEqual(patterns, EXPECTED_PATTERNS)
+
+    def test_REQ_002_final_wave_spawns_boss_monster_for_all_difficulties(self) -> None:
+        """REQ-002: Wave 3 of every pattern spawns a single difficulty-appropriate boss monster."""
+        boss_pool = {
+            Difficulty.EASY: {"ghost_knight_05", "golem_07", "madman_06"},
+            Difficulty.NORMAL: {"reaper_12", "medusa_14", "dread_angel_15", "dracula_13"},
+            Difficulty.HARD: {"demon_king_17"},
+        }
+        patterns = BattleDataLoader(REPO_DATA_DIR).load_patterns()
+        for diff, pattern_list in patterns.items():
+            for waves in pattern_list:
+                self.assertEqual(len(waves[-1]), 1, f"{diff.value} final wave must have 1 boss")
+                self.assertIn(waves[-1][0], boss_pool[diff])
 
     def test_REQ_001_NFR_003_validate_required_assets_success(self) -> None:
         """REQ-001, NFR-003: validate_required_assets() verifies all required asset paths."""
@@ -668,7 +681,7 @@ class TestBattleEnginePlayerSkills(unittest.TestCase):
     def test_REQ_005_REQ_008_itto_ryodan_single_target_hit_miss_and_status_modifiers(
         self,
     ) -> None:
-        """REQ-005, REQ-008: Itto Ryodan (PEACE) attacks selected target with 100% ATK, ACC 0.9, MP 0."""
+        """REQ-005, REQ-008: Itto Ryodan (PEACE) attacks selected target with 100% ATK, ACC 1.1, MP 0."""
         # Hit case targeting index 1 (mummy_03: HP 27, DEF 2, SPD 2)
         engine = self._make_engine(
             [["slime_01", "mummy_03"], ["slime_01"], ["slime_01"]],
@@ -687,15 +700,15 @@ class TestBattleEnginePlayerSkills(unittest.TestCase):
         self.assertIn("attack", result.sound_events)
         self.assertTrue(len(result.logs) > 0)
 
-        # Miss case (random roll >= hit_rate 0.9 * 20 / 22 = 0.818...)
+        # Miss case against faster enemy (ghost_02 SPD 8: hit_rate = 1.1 * 20 / 28 = 0.7857..., roll 0.95 >= 0.7857)
         miss_engine = self._make_engine(
-            [["mummy_03"], ["slime_01"], ["slime_01"]],
+            [["ghost_02"], ["slime_01"], ["slime_01"]],
             rng=_SequenceRandom([0.95]),
         )
         miss_engine.start_battle(Difficulty.NORMAL)
         miss_result = miss_engine.execute_player_pose(PoseId.PEACE)
         self.assertTrue(miss_result.accepted)
-        self.assertEqual(miss_result.snapshot.enemies[0].hp, 27)
+        self.assertEqual(miss_result.snapshot.enemies[0].hp, 15)
         self.assertEqual(miss_result.snapshot.phase, GamePhase.ENEMY_TURN_PREPARE)
 
         # Status modifiers (player ATK_UP 1.5x, enemy DEF_UP 1.5x)
@@ -713,11 +726,11 @@ class TestBattleEnginePlayerSkills(unittest.TestCase):
         self.assertEqual(mod_result.snapshot.enemies[0].hp, 50 - expected_dmg)
 
     def test_REQ_005_seiken_zuki_single_target_hit_and_miss(self) -> None:
-        """REQ-005: Seiken Zuki (PUNCH) deals 140% ATK with ACC 0.5 and 0 MP."""
-        # Hit (hit_rate = 0.5 * 20 / 22 = 0.4545..., roll 0.4 < 0.4545)
+        """REQ-005: Seiken Zuki (PUNCH) deals 140% ATK with ACC 0.8 and 0 MP."""
+        # Hit (hit_rate = 0.8 * 20 / 22 = 0.7272..., roll 0.7 < 0.7272)
         engine = self._make_engine(
             [["mummy_03"], ["slime_01"], ["slime_01"]],
-            rng=_SequenceRandom([0.4]),
+            rng=_SequenceRandom([0.7]),
         )
         engine.start_battle(Difficulty.NORMAL)
         result = engine.execute_player_pose(PoseId.PUNCH)
@@ -728,10 +741,10 @@ class TestBattleEnginePlayerSkills(unittest.TestCase):
         self.assertEqual(result.snapshot.phase, GamePhase.ENEMY_TURN_PREPARE)
         self.assertIn("attack", result.sound_events)
 
-        # Miss (roll 0.5 >= 0.4545)
+        # Miss (roll 0.75 >= 0.7272)
         miss_engine = self._make_engine(
             [["mummy_03"], ["slime_01"], ["slime_01"]],
-            rng=_SequenceRandom([0.5]),
+            rng=_SequenceRandom([0.75]),
         )
         miss_engine.start_battle(Difficulty.NORMAL)
         miss_result = miss_engine.execute_player_pose(PoseId.PUNCH)
@@ -1139,7 +1152,7 @@ class TestBattleEngineEnemyTurnAndDodge(unittest.TestCase):
     def test_REQ_006_REQ_008_alive_enemy_order_skips_dead_and_resolves_dodge_success_and_failure(
         self,
     ) -> None:
-        """REQ-006, REQ-008: Alive enemies act in order, dead enemies are skipped, dodge prompt has 5.0s limit (AC-006-1, AC-006-2, AC-006-3, AC-008-3)."""
+        """REQ-006, REQ-008: Alive enemies act in order, dead enemies are skipped, dodge prompt has 3.0s limit (AC-006-1, AC-006-2, AC-006-3, AC-008-3)."""
         # choice_indices: [0 (start_battle pattern), 2 (enemy 0 dodge pose GUN), 7 (enemy 2 dodge pose GOOD)]
         engine = self._make_engine(
             [["slime_01", "ghost_02", "goblin_09"], ["slime_01"], ["slime_01"]],
@@ -1154,7 +1167,7 @@ class TestBattleEngineEnemyTurnAndDodge(unittest.TestCase):
         engine._enemies[1].alive = False
         engine._phase = GamePhase.ENEMY_TURN_PREPARE
 
-        # Enemy 0 (slime_01): prepare attack -> DodgePrompt 5.0s
+        # Enemy 0 (slime_01): prepare attack -> DodgePrompt 3.0s
         prep0 = engine.prepare_next_enemy_action()
         self.assertTrue(prep0.accepted)
         self.assertEqual(prep0.snapshot.phase, GamePhase.ENEMY_DODGE)
@@ -1166,8 +1179,8 @@ class TestBattleEngineEnemyTurnAndDodge(unittest.TestCase):
         self.assertEqual(prompt0.skill_name, "こうげき")
         self.assertIn(prompt0.target_pose, ALL_DODGE_POSES)
         self.assertEqual(prompt0.target_pose, ALL_DODGE_POSES[2])
-        self.assertEqual(prompt0.time_limit_seconds, 5.0)
-        self.assertEqual(prompt0.remaining_seconds, 5.0)
+        self.assertEqual(prompt0.time_limit_seconds, 3.0)
+        self.assertEqual(prompt0.remaining_seconds, 3.0)
         self.assertEqual(prompt0.hit_index, 1)
         self.assertEqual(prompt0.total_hits, 1)
 
@@ -1934,7 +1947,7 @@ class TestBattleEngineEnemyTurnAndDodge(unittest.TestCase):
         e0_prep = real_engine.prepare_next_enemy_action()
         self.assertEqual(e0_prep.snapshot.phase, GamePhase.ENEMY_DODGE)
         serialized = json.dumps(e0_prep.snapshot.to_dict(), ensure_ascii=False)
-        self.assertIn('"time_limit_seconds": 5.0', serialized)
+        self.assertIn('"time_limit_seconds": 3.0', serialized)
         e0_res = real_engine.resolve_enemy_dodge(True)
         self.assertEqual(e0_res.snapshot.phase, GamePhase.ENEMY_TURN_PREPARE)
 

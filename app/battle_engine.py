@@ -308,7 +308,7 @@ GUARD_FORM_TURNS = 2
 CHARGE_POWER_MP_RECOVERY = 10
 DEMON_KING_MONSTER_ID = "demon_king_17"
 
-DODGE_TIME_LIMIT_SECONDS = 5.0
+DODGE_TIME_LIMIT_SECONDS = 3.0
 ENEMY_CHARGE_MULTIPLIER = 2.3
 DEMON_KING_MAX_SUMMON_ALIVE_ENEMIES = 3
 DEMON_KING_TRIPLE_SKILL_NAME = "終末世界、独り。"
@@ -363,19 +363,19 @@ _PLAYER_SKILL_SPECS: dict[SkillId, dict[str, Any]] = {
         "name": "一刀両断",
         "mp_cost": 0,
         "power_rate": 1.0,
-        "acc": 0.9,
+        "acc": 1.1,
     },
     SkillId.SEIKEN_ZUKI: {
         "name": "正拳突き",
         "mp_cost": 0,
         "power_rate": 1.4,
-        "acc": 0.5,
+        "acc": 0.8,
     },
     SkillId.MAGIC_SHOT: {
         "name": "マジックショット",
         "mp_cost": 15,
         "power_rate": 0.8,
-        "acc": 0.9,
+        "acc": 1.1,
     },
     SkillId.LOVE_AND_PEACE: {
         "name": "ラブアンドピース",

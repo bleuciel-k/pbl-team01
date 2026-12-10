@@ -1,0 +1,142 @@
+{
+  "format": "pixel-art-studio-atlas-v1",
+  "name": "panels",
+  "image": "atlas.png",
+  "canvas": [
+    32,
+    32
+  ],
+  "size": [
+    131,
+    98
+  ],
+  "padding": 1,
+  "frames": [
+    {
+      "name": "panel-iron-leather",
+      "rect": [
+        0,
+        0,
+        32,
+        32
+      ],
+      "duration_ms": 100,
+      "pivot": [
+        0,
+        0
+      ]
+    },
+    {
+      "name": "panel-stage-frame",
+      "rect": [
+        33,
+        0,
+        32,
+        32
+      ],
+      "duration_ms": 100,
+      "pivot": [
+        0,
+        0
+      ]
+    },
+    {
+      "name": "panel-stage-danger",
+      "rect": [
+        66,
+        0,
+        32,
+        32
+      ],
+      "duration_ms": 100,
+      "pivot": [
+        0,
+        0
+      ]
+    },
+    {
+      "name": "panel-hand-leather",
+      "rect": [
+        99,
+        0,
+        32,
+        32
+      ],
+      "duration_ms": 100,
+      "pivot": [
+        0,
+        0
+      ]
+    },
+    {
+      "name": "panel-hand-detected",
+      "rect": [
+        0,
+        33,
+        32,
+        32
+      ],
+      "duration_ms": 100,
+      "pivot": [
+        0,
+        0
+      ]
+    },
+    {
+      "name": "panel-parchment-frayed",
+      "rect": [
+        33,
+        33,
+        32,
+        32
+      ],
+      "duration_ms": 100,
+      "pivot": [
+        0,
+        0
+      ]
+    },
+    {
+      "name": "panel-badge",
+      "rect": [
+        66,
+        33,
+        32,
+        32
+      ],
+      "duration_ms": 100,
+      "pivot": [
+        0,
+        0
+      ]
+    },
+    {
+      "name": "panel-tooltip",
+      "rect": [
+        99,
+        33,
+        32,
+        32
+      ],
+      "duration_ms": 100,
+      "pivot": [
+        0,
+        0
+      ]
+    },
+    {
+      "name": "title-crest-frame",
+      "rect": [
+        0,
+        66,
+        32,
+        32
+      ],
+      "duration_ms": 100,
+      "pivot": [
+        0,
+        0
+      ]
+    }
+  ]
+}

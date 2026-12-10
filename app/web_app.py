@@ -35,6 +35,10 @@ from app.models import (
 )
 
 
+PLAYER_HOLD_SECONDS = 2.5
+DODGE_HOLD_SECONDS = 1.5
+
+
 class GameSessionController:
     """Server-authoritative session state, camera loop, and timer controller (DES-009)."""
 
@@ -47,6 +51,7 @@ class GameSessionController:
         engine: BattleEngine | None = None,
         *,
         data_loader: BattleDataLoader | None = None,
+        dodge_tracker: PoseHoldTracker | None = None,
     ) -> None:
         self.data_dir: Path = Path(data_dir)
         self._data_loader: BattleDataLoader = (
@@ -57,7 +62,12 @@ class GameSessionController:
         self._camera_index: int = 0
         self._classifier: HandPoseClassifier | None = classifier
         self._tracker: PoseHoldTracker = (
-            tracker if tracker is not None else PoseHoldTracker(hold_seconds=3.0)
+            tracker if tracker is not None else PoseHoldTracker(hold_seconds=PLAYER_HOLD_SECONDS)
+        )
+        self._dodge_tracker: PoseHoldTracker = (
+            dodge_tracker
+            if dodge_tracker is not None
+            else PoseHoldTracker(hold_seconds=DODGE_HOLD_SECONDS)
         )
         self._engine: BattleEngine | None = engine
 
@@ -162,6 +172,7 @@ class GameSessionController:
         res = self._engine.execute_player_pose(pose_id)
         self._enqueue_sound_events(res.sound_events)
         self._tracker.reset()
+        self._dodge_tracker.reset()
 
         if res.accepted:
             wave_cleared = (
@@ -279,12 +290,19 @@ class GameSessionController:
 
     def _reset_pose_recognition_state(self) -> None:
         self._tracker.reset()
+        self._dodge_tracker.reset()
         self._latest_pose = PoseResult(
             pose_id=None,
             similarity=0.0,
             hand_detected=False,
             landmarks=None,
         )
+
+    def _active_tracker(self) -> PoseHoldTracker:
+        if self._battle_active and self._engine is not None:
+            if self._engine.get_snapshot().phase == GamePhase.ENEMY_DODGE:
+                return self._dodge_tracker
+        return self._tracker
 
     def _release_camera_safely(self) -> None:
         if self._camera is not None:
@@ -538,6 +556,7 @@ class GameSessionController:
         """Process the outcome of resolve_enemy_dodge and advance phase/timer."""
         self._enqueue_sound_events(res.sound_events)
         self._tracker.reset()
+        self._dodge_tracker.reset()
         self._dodge_remaining_seconds = None
         self._dodge_last_timestamp = None
 
@@ -593,9 +612,12 @@ class GameSessionController:
                 )
             )
             self._latest_pose = pose_result
-            hold_state = self._tracker.update(pose_result.pose_id, now)
-
             snapshot = self._engine.get_snapshot()
+            if snapshot.phase == GamePhase.ENEMY_DODGE:
+                hold_state = self._dodge_tracker.update(pose_result.pose_id, now)
+            else:
+                hold_state = self._tracker.update(pose_result.pose_id, now)
+
             if snapshot.phase == GamePhase.ENEMY_TURN_PREPARE:
                 self._advance_enemy_prepare(now)
             elif snapshot.phase == GamePhase.PLAYER_TURN:
@@ -692,7 +714,7 @@ class GameSessionController:
     def get_state(self) -> dict[str, Any]:
         """Return a JSON-serializable snapshot of the full session state."""
         with self._lock:
-            hold: HoldState = self._tracker.get_state()
+            hold: HoldState = self._active_tracker().get_state()
             hold_progress = (
                 min(1.0, max(0.0, hold.elapsed_seconds / hold.required_seconds))
                 if hold.required_seconds > 0

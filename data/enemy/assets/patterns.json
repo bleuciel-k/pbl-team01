@@ -5,7 +5,7 @@
       "waves": [
         ["slime_01", "slime_01"],
         ["mummy_03"],
-        ["slime_01", "mummy_03", "slime_01"]
+        ["ghost_knight_05"]
       ]
     },
     {
@@ -13,7 +13,7 @@
       "waves": [
         ["ghost_02"],
         ["slime_01", "slime_01", "slime_01"],
-        ["ghost_02", "ghost_02", "ghost_02"]
+        ["golem_07"]
       ]
     },
     {
@@ -21,7 +21,7 @@
       "waves": [
         ["ghost_02"],
         ["slime_01", "ghost_02", "slime_01"],
-        ["zombie_04"]
+        ["madman_06"]
       ]
     }
   ],
@@ -31,7 +31,7 @@
       "waves": [
         ["mummy_03", "mummy_03", "mummy_03"],
         ["ghost_knight_05", "ghost_knight_05"],
-        ["skeleton_10", "ghost_knight_05", "skeleton_10"]
+        ["reaper_12"]
       ]
     },
     {
@@ -39,7 +39,7 @@
       "waves": [
         ["zombie_04", "zombie_04"],
         ["mummy_03", "madman_06", "madman_06", "madman_06", "mummy_03"],
-        ["golem_07", "skeleton_10", "golem_07"]
+        ["medusa_14"]
       ]
     },
     {
@@ -47,7 +47,7 @@
       "waves": [
         ["slime_01", "ghost_02", "mummy_03", "ghost_02", "slime_01"],
         ["siren_11", "yukionna_08", "siren_11"],
-        ["ghost_knight_05", "yukionna_08", "siren_11"]
+        ["dread_angel_15"]
       ]
     },
     {

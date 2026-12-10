@@ -1,0 +1,114 @@
+{
+  "format": "pixel-art-studio-atlas-v1",
+  "name": "icons",
+  "image": "atlas.png",
+  "canvas": [
+    12,
+    12
+  ],
+  "size": [
+    51,
+    25
+  ],
+  "padding": 1,
+  "frames": [
+    {
+      "name": "icon-hp",
+      "rect": [
+        0,
+        0,
+        12,
+        12
+      ],
+      "duration_ms": 100,
+      "pivot": [
+        0,
+        0
+      ]
+    },
+    {
+      "name": "icon-mp",
+      "rect": [
+        13,
+        0,
+        12,
+        12
+      ],
+      "duration_ms": 100,
+      "pivot": [
+        0,
+        0
+      ]
+    },
+    {
+      "name": "icon-hand-on",
+      "rect": [
+        26,
+        0,
+        12,
+        12
+      ],
+      "duration_ms": 100,
+      "pivot": [
+        0,
+        0
+      ]
+    },
+    {
+      "name": "icon-hand-off",
+      "rect": [
+        39,
+        0,
+        12,
+        12
+      ],
+      "duration_ms": 100,
+      "pivot": [
+        0,
+        0
+      ]
+    },
+    {
+      "name": "icon-info",
+      "rect": [
+        0,
+        13,
+        12,
+        12
+      ],
+      "duration_ms": 100,
+      "pivot": [
+        0,
+        0
+      ]
+    },
+    {
+      "name": "icon-sword",
+      "rect": [
+        13,
+        13,
+        12,
+        12
+      ],
+      "duration_ms": 100,
+      "pivot": [
+        0,
+        0
+      ]
+    },
+    {
+      "name": "icon-shield",
+      "rect": [
+        26,
+        13,
+        12,
+        12
+      ],
+      "duration_ms": 100,
+      "pivot": [
+        0,
+        0
+      ]
+    }
+  ]
+}
