@@ -319,7 +319,7 @@ class PoseHoldTracker:
 
     _TIME_EPS = 1e-9
 
-    def __init__(self, hold_seconds: float = 2.5) -> None:
+    def __init__(self, hold_seconds: float = 3.0) -> None:
         if (
             isinstance(hold_seconds, bool)
             or not isinstance(hold_seconds, (int, float))

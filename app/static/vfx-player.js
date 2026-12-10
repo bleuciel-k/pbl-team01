@@ -102,7 +102,7 @@
     popup.style.left = `${Math.round(centerX + jitterX)}px`;
     popup.style.top = `${Math.round(centerY - 14)}px`;
     stage.appendChild(popup);
-    setTimeout(() => popup.remove(), 1100);
+    setTimeout(() => popup.remove(), 1500);
   }
 
   function spawnAfterimages(stage, stageRect, targetEl, isHeavy, hitstopMs) {

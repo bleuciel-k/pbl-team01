@@ -949,23 +949,12 @@ body {
   align-items: center;
   gap: 8px;
   padding: 4px 10px;
-  cursor: pointer;
   flex-shrink: 0;
   background: linear-gradient(180deg, var(--parchment-hi) 0%, var(--parchment-lo) 100%);
   border: 2px solid var(--parchment-edge);
   box-shadow: 0 0 0 1px var(--ink);
   color: var(--sepia-ink);
   font-family: inherit;
-  transition: transform 0.08s;
-}
-
-.dodge-inline-card:hover {
-  transform: translateY(-1px);
-}
-
-.dodge-inline-card:focus-visible {
-  outline: 2px solid var(--brass-bright);
-  outline-offset: 1px;
 }
 
 .dodge-inline-pose-img {
@@ -1488,7 +1477,7 @@ body {
     2px 2px 0 #140d0a,
     0 4px 8px rgba(0, 0, 0, 0.9);
   transform: translate(-50%, 0);
-  animation: vfxDamagePop 1.05s cubic-bezier(0.18, 0.89, 0.32, 1.28) forwards;
+  animation: vfxDamagePop 1.5s cubic-bezier(0.18, 0.89, 0.32, 1.28) forwards;
 }
 
 .vfx-damage-popup.heavy {
@@ -1609,7 +1598,7 @@ body {
   color: var(--text);
   text-shadow: 1px 1px 0 var(--ink), 0 0 6px rgba(0, 0, 0, 0.9);
   animation: chatRise 0.22s ease-out;
-  transition: opacity 1.1s ease;
+  transition: opacity 1.5s ease;
 }
 
 .log-entry.fading {
@@ -1718,25 +1707,8 @@ body {
   border-right-color: var(--ink);
   box-shadow: 0 0 0 1px var(--ink);
   padding: 4px 8px;
-  cursor: pointer;
   text-shadow: 1px 1px 0 var(--ink);
-  transition: background 0.08s, border-color 0.08s, transform 0.06s;
-}
-
-.skill-chip:hover:not(.insufficient-mp):not(.turn-locked) {
-  background: var(--iron-hover);
-  border-top-color: var(--muted);
-  border-left-color: var(--muted);
-}
-
-.skill-chip:active:not(.insufficient-mp):not(.turn-locked) {
-  background: var(--iron-deep);
-  transform: translateY(1px);
-}
-
-.skill-chip:focus-visible {
-  outline: 2px solid var(--brass-bright);
-  outline-offset: 1px;
+  transition: background 0.08s, border-color 0.08s;
 }
 
 .skill-chip.pose-matched {
@@ -1750,7 +1722,6 @@ body {
   background: var(--iron-disabled);
   border-color: var(--stone-shadow);
   color: #7b7482;
-  cursor: not-allowed;
 }
 
 .skill-chip.insufficient-mp b,

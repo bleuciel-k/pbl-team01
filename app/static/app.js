@@ -476,7 +476,7 @@
       el("target-pose-placeholder"),
       el("target-pose-label"),
       targetPose,
-      targetPose ? "" : "自分のターン：下のポーズを2.5秒キープ"
+      targetPose ? "" : "自分のターン：下のポーズを3秒キープ"
     );
 
     renderPoseIcon(
@@ -520,7 +520,7 @@
     }
     const pct = Math.round((state.hold_progress || 0) * 100);
     el("hold-progress-bar").style.width = `${pct}%`;
-    el("hold-progress-text").textContent = `${(state.hold_elapsed || 0).toFixed(1)}s / ${(state.hold_required || 2.5).toFixed(1)}s`;
+    el("hold-progress-text").textContent = `${(state.hold_elapsed || 0).toFixed(1)}s / ${(state.hold_required || 3.0).toFixed(1)}s`;
 
     // Region 3: Camera stream & FPS
     el("camera-fps").textContent = `${(state.fps || 0).toFixed(1)} FPS`;
@@ -792,7 +792,7 @@
       const toastsSig =
         "T:" +
         activeToasts
-          .map((t) => `${t.id}:${t.expiresAt - nowMs <= 1400 ? 1 : 0}`)
+          .map((t) => `${t.id}:${t.expiresAt - nowMs <= 1500 ? 1 : 0}`)
           .join("|");
       if (toastsSig !== lastToastsSig) {
         lastToastsSig = toastsSig;
@@ -800,7 +800,7 @@
         logsEl.innerHTML = "";
         activeToasts.forEach((t) => {
           const div = document.createElement("div");
-          const fading = t.expiresAt - nowMs <= 1400;
+          const fading = t.expiresAt - nowMs <= 1500;
           div.className = `log-entry${fading ? " fading" : ""}`;
           div.textContent = `▶ ${t.text}`;
           logsEl.appendChild(div);
@@ -809,7 +809,7 @@
       }
     }
 
-    // Region 6: Player HP, MP, statuses, and clickable skill state
+    // Region 6: Player HP, MP, statuses, and skill strip state
     const p = battle.player;
     const pHpPct = p.max_hp > 0 ? Math.round((p.hp / p.max_hp) * 100) : 0;
     const pMpPct = p.max_mp > 0 ? Math.round((p.mp / p.max_mp) * 100) : 0;
@@ -1035,26 +1035,6 @@
     el("btn-retry-camera").addEventListener("click", () => sendCommand("retry_camera"));
     el("btn-camera-error-title").addEventListener("click", () => sendCommand("return_title"));
     el("btn-result-title").addEventListener("click", () => sendCommand("return_title"));
-
-    document.querySelectorAll(".skill-chip[data-pose]").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        sendCommand("trigger_pose", { pose_id: btn.dataset.pose });
-      });
-    });
-
-    el("region-target-pose").addEventListener("click", () => {
-      const prompt = latestState && latestState.battle && latestState.battle.dodge_prompt;
-      if (prompt && prompt.target_pose) {
-        sendCommand("trigger_pose", { pose_id: prompt.target_pose });
-      }
-    });
-
-    el("dodge-inline-card").addEventListener("click", () => {
-      const prompt = latestState && latestState.battle && latestState.battle.dodge_prompt;
-      if (prompt && prompt.target_pose) {
-        sendCommand("trigger_pose", { pose_id: prompt.target_pose });
-      }
-    });
 
     el("btn-toggle-dialog").addEventListener("click", (ev) => {
       ev.stopPropagation();

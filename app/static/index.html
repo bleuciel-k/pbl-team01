@@ -103,7 +103,7 @@
                 <div class="hand-thumb-box">
                   <img id="target-pose-img" class="pose-img hidden" alt="手の見本ポーズ">
                 </div>
-                <div id="target-pose-placeholder" class="pose-guidance">自分のターン：下のポーズを2.5秒キープ</div>
+                <div id="target-pose-placeholder" class="pose-guidance">自分のターン：下のポーズを3秒キープ</div>
                 <div id="target-pose-label" class="pose-label hidden"></div>
               </div>
             </section>
@@ -125,7 +125,7 @@
             <div class="hold-meter" aria-label="ポーズキープ進捗">
               <div id="hold-progress-bar" class="hold-bar"></div>
             </div>
-            <div id="hold-progress-text" class="hold-text">0.0s / 2.5s</div>
+            <div id="hold-progress-text" class="hold-text">0.0s / 3.0s</div>
           </div>
         </section>
 
@@ -165,16 +165,16 @@
         <div class="dodge-focus-main">
           <div class="dodge-timer-header">
             <span id="dodge-prompt-text">回避ポーズをとれ！</span>
-            <span id="dodge-timer-seconds">1.5s</span>
+            <span id="dodge-timer-seconds">5.0s</span>
           </div>
           <div class="dodge-timer-track">
             <div id="dodge-timer-bar" class="dodge-timer-bar"></div>
           </div>
         </div>
-        <button id="dodge-inline-card" type="button" class="dodge-inline-card" title="クリックで回避ポーズをテスト実行">
+        <div id="dodge-inline-card" class="dodge-inline-card">
           <img id="dodge-inline-pose-img" class="dodge-inline-pose-img" alt="回避見本ポーズ">
           <span id="dodge-inline-pose-name" class="dodge-inline-pose-name"></span>
-        </button>
+        </div>
       </div>
 
       <div id="enemy-arena" class="enemy-arena" aria-label="敵キャラクター一覧"></div>
@@ -211,13 +211,13 @@
         </div>
       </div>
       <div class="skill-strip" aria-label="スキル早見表">
-        <button type="button" class="skill-chip" data-pose="peace" data-mp="0"><b>vサイン</b>: 一刀両断 (MP0)</button>
-        <button type="button" class="skill-chip" data-pose="punch" data-mp="0"><b>グー</b>: 正拳突き (MP0)</button>
-        <button type="button" class="skill-chip" data-pose="gun" data-mp="15"><b>右指差し</b>: マジックショット (MP15)</button>
-        <button type="button" class="skill-chip" data-pose="heart" data-mp="30"><b>交差</b>: ラブ&amp;ピース (MP30)</button>
-        <button type="button" class="skill-chip" data-pose="guard" data-mp="10"><b>パー</b>: ガードフォーム (MP10)</button>
-        <button type="button" class="skill-chip" data-pose="phone" data-mp="0"><b>電話</b>: 力だめ (MP0)</button>
-        <button type="button" class="skill-chip" data-pose="smash" data-mp="90"><b>前指差し</b>: ヒーロースマッシュ (MP90)</button>
+        <div class="skill-chip" data-pose="peace" data-mp="0"><b>vサイン</b>: 一刀両断 (MP0)</div>
+        <div class="skill-chip" data-pose="punch" data-mp="0"><b>グー</b>: 正拳突き (MP0)</div>
+        <div class="skill-chip" data-pose="gun" data-mp="15"><b>右指差し</b>: マジックショット (MP15)</div>
+        <div class="skill-chip" data-pose="heart" data-mp="30"><b>交差</b>: ラブ&amp;ピース (MP30)</div>
+        <div class="skill-chip" data-pose="guard" data-mp="10"><b>パー</b>: ガードフォーム (MP10)</div>
+        <div class="skill-chip" data-pose="phone" data-mp="0"><b>電話</b>: 力だめ (MP0)</div>
+        <div class="skill-chip" data-pose="smash" data-mp="90"><b>前指差し</b>: ヒーロースマッシュ (MP90)</div>
       </div>
     </section>
   </main>
@@ -231,7 +231,7 @@
       </div>
       <div class="help-body">
         <p class="help-desc">
-          自分のターンはスキルポーズを <b>2.5秒連続</b> で保つと発動します。相手ターンは制限時間 <b>1.5秒</b> 以内に見本ポーズを <b>1.5秒連続</b> または 0秒時点で一致させると回避成功です。
+          自分のターンはスキルポーズを <b>3秒連続</b> で保つと発動します。相手ターンは制限時間 <b>5秒</b> 以内に見本ポーズを <b>3秒連続</b> または 0秒時点で一致させると回避成功です。
         </p>
         <div id="help-pose-grid" class="help-pose-grid"></div>
       </div>
