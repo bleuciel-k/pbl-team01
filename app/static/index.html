@@ -53,97 +53,53 @@
 
   <!-- 6-Region Battle Screen (UI.png) -->
   <main id="screen-battle" class="battle-grid hidden">
-    <aside class="battle-sidebar" aria-label="モンスター・ハンドサイン・カメラ">
-      <!-- Top: Monster Info & Photo Panel -->
-      <section id="region-monster-info" class="panel monster-info-panel" aria-label="モンスター情報">
-        <div class="panel-header">
-          <span>モンスター情報</span>
-          <span id="monster-info-badge" class="monster-badge">TARGET</span>
-        </div>
-        <div class="monster-profile">
-          <div class="monster-portrait-box">
-            <img id="monster-info-img" class="monster-portrait-img" alt="モンスター画像">
-          </div>
-          <div class="monster-meta">
-            <div id="monster-info-name" class="monster-name">-</div>
-            <div class="monster-hp-row">
-              <div class="enemy-hp-track monster-info-hp-track">
-                <div id="monster-info-hp-bar" class="enemy-hp-fill"></div>
-              </div>
-              <span id="monster-info-hp-text" class="monster-hp-text">0 / 0</span>
-            </div>
-            <div id="monster-info-statuses" class="status-badges monster-info-statuses"></div>
+    <!-- Region 1 (Top-Left): 手の見本のアイコン -->
+    <section id="region-target-pose" class="panel panel-target">
+      <div class="panel-header">手の見本アイコン</div>
+      <div class="pose-box">
+        <div class="parchment-card">
+          <img id="target-pose-img" class="pose-img hidden" alt="手の見本ポーズ">
+          <div id="target-pose-placeholder" class="pose-placeholder">
+            <span>自分のターン</span>
+            <small>下のスキルポーズを3秒キープ</small>
           </div>
         </div>
-        <div class="monster-stats-row">
-          <span class="monster-stat"><b>ATK</b> <span id="monster-info-atk">0</span></span>
-          <span class="monster-stat"><b>DEF</b> <span id="monster-info-def">0</span></span>
-          <span class="monster-stat"><b>SPD</b> <span id="monster-info-spd">0</span></span>
-        </div>
-        <div id="monster-info-skills" class="monster-skills"></div>
-      </section>
-
-      <!-- Bottom: Hand Sign + Camera -->
-      <div class="sidebar-bottom">
-        <!-- Unified Compact Hand HUD (Regions 1 & 2) -->
-        <section id="region-hand-hud" class="panel hand-hud" data-mode="idle" data-hand-state="missing">
-          <div class="panel-header">
-            <span>ハンドサイン</span>
-            <span id="recognized-hand-badge" class="hand-status-badge" data-hand-state="missing">
-              <img id="recognized-hand-icon" class="hand-status-icon" src="/static/ui/icon-hand-off.png" alt="" aria-hidden="true">
-              <span id="recognized-hand-text">手未検出</span>
-            </span>
-          </div>
-
-          <div class="hand-slots">
-            <!-- Region 1: 手の見本のアイコン -->
-            <section id="region-target-pose" class="hand-slot panel-target" data-has-pose="false">
-              <div class="hand-slot-tag">見本</div>
-              <div class="hand-slot-body">
-                <div class="hand-thumb-box">
-                  <img id="target-pose-img" class="pose-img hidden" alt="手の見本ポーズ">
-                </div>
-                <div id="target-pose-placeholder" class="pose-guidance">自分のターン：下のポーズを3秒キープ</div>
-                <div id="target-pose-label" class="pose-label hidden"></div>
-              </div>
-            </section>
-
-            <!-- Region 2: 認識されたもののアイコン -->
-            <section id="region-recognized-pose" class="hand-slot panel-recognized" data-has-pose="false" data-hand-state="missing">
-              <div class="hand-slot-tag">認識</div>
-              <div class="hand-slot-body">
-                <div class="hand-thumb-box">
-                  <img id="recognized-pose-img" class="pose-img hidden" alt="認識された手のポーズ">
-                </div>
-                <div id="recognized-pose-placeholder" class="pose-guidance">カメラに手を映してください</div>
-                <div id="recognized-pose-label" class="pose-label hidden"></div>
-              </div>
-            </section>
-          </div>
-
-          <div class="hand-hold-row">
-            <div class="hold-meter" aria-label="ポーズキープ進捗">
-              <div id="hold-progress-bar" class="hold-bar"></div>
-            </div>
-            <div id="hold-progress-text" class="hold-text">0.0s / 3.0s</div>
-          </div>
-        </section>
-
-        <!-- Region 3: カメラ -->
-        <section id="region-camera" class="panel panel-camera">
-          <div class="panel-header camera-header">
-            <span class="camera-title">カメラ</span>
-            <div class="camera-header-right">
-              <button id="btn-switch-camera" type="button" class="btn tiny-btn" title="カメラデバイスを切替">カメラ切替 #0</button>
-              <span id="camera-fps" class="fps-badge">0.0 FPS</span>
-            </div>
-          </div>
-          <div class="camera-frame">
-            <img id="camera-stream" alt="カメラ映像">
-          </div>
-        </section>
+        <div id="target-pose-label" class="pose-label">待機中</div>
       </div>
-    </aside>
+    </section>
+
+    <!-- Region 2 (Mid-Left): 認識されたもののアイコン -->
+    <section id="region-recognized-pose" class="panel panel-recognized">
+      <div class="panel-header">認識結果アイコン</div>
+      <div class="pose-box">
+        <div class="parchment-card">
+          <img id="recognized-pose-img" class="pose-img hidden" alt="認識された手のポーズ">
+          <div id="recognized-pose-placeholder" class="pose-placeholder">
+            <span>未検出</span>
+            <small>カメラに手を映してください</small>
+          </div>
+        </div>
+        <div id="recognized-pose-label" class="pose-label">なし</div>
+        <div class="hold-meter" aria-label="3秒キープ進捗">
+          <div id="hold-progress-bar" class="hold-bar"></div>
+        </div>
+        <div id="hold-progress-text" class="hold-text">0.0s / 3.0s</div>
+      </div>
+    </section>
+
+    <!-- Region 3 (Bottom-Left): カメラ -->
+    <section id="region-camera" class="panel panel-camera">
+      <div class="panel-header">
+        <span>カメラ映像</span>
+        <div class="camera-header-right">
+          <button id="btn-switch-camera" type="button" class="btn tiny-btn" title="カメラデバイスを切替">カメラ切替 #0</button>
+          <span id="camera-fps" class="fps-badge">0.0 FPS</span>
+        </div>
+      </div>
+      <div class="camera-frame">
+        <img id="camera-stream" alt="カメラ映像">
+      </div>
+    </section>
 
     <!-- Region 4 (Top-Right): ゲーム画面 -->
     <section id="region-game" class="panel panel-game">
