@@ -1,6 +1,6 @@
 # 変更要求
 
-- バージョン: v0.4
+- バージョン: v0.6
 
 ## CR-001: 戦闘バランス調整（攻撃命中係数・MP回復量およびウェーブ遷移時MP回復、一部ステータス変更）
 - 要求者: Web/UI担当（金）、戦闘ロジック担当（金子）
@@ -36,8 +36,9 @@
 - 日付: 2026-12-10
 - 内容:
   1. タイトル画面のBGMと、各難易度ごとに通常戦闘BGM、ボスBGM(Wave3のみ)を追加する。
-  2. タイトル画面では`BGM_Title.wav`、Easy、Normal、Hardの３つの難易度においてWave1,2ではそれぞれ`BGM_Battle_Easy.wav`、`BGM_Battle_Normal.wav`、`BGM_Battle_Hard.wav`、Wave3のボス戦では`BGM_Boss_Easy.wav`、`BGM_Boss_Normal.wav`、`BGM_Boss_Hard.wav`をBGMとして流す。
+  2. タイトル画面では`BGM_Title.mp3`、Easy、Normal、Hardの３つの難易度においてWave1,2ではそれぞれ`BGM_Battle_Easy.mp3`、`BGM_Battle_Normal.mp3`、`BGM_Battle_Hard.mp3`、Wave3のボス戦では`BGM_Boss_Easy.mp3`、`BGM_Boss_Normal.mp3`、`BGM_Boss_Hard.mp3`をBGMとして流す。
   3. BGMの追加に伴い、設定画面においてBGMの有無の設定項目を追加する。
+  4. 各BGM音源はすべてループ再生とする。
 - 理由: SEだけではゲームプレイが寂しく感じたため。
 - ステータス: 未確認
 
@@ -105,21 +106,21 @@
 #### CR-004: BGM の追加、およびそれに伴う設定項目の追加
 | 種類 | ID | 変更内容 | 担当者 |
 |------|----|----------|--------|
-| REQ | REQ-001 | 3 章スコープ・5 章入出力仕様へ BGM を追加。タイトル画面での `BGM_Title.wav` 再生、タイトル画面からの設定画面アクセス、および `AC-001-3` の起動時必須アセット検証対象に BGM 7 ファイルを追加 | 金子 / 金 |
+| REQ | REQ-001 | 3 章スコープ・5 章入出力仕様へ BGM を追加。タイトル画面での `BGM_Title.mp3` ループ再生、タイトル画面からの設定画面アクセス、および `AC-001-3` の起動時必須アセット検証対象に BGM 7 ファイルを追加 | 金子 / 金 |
 | REQ | REQ-002 | 難易度（Easy / Normal / Hard）に応じた通常戦闘 BGM（Wave 1, 2）・ボス BGM（Wave 3）の対応を明記 | 金子 |
-| REQ | REQ-004 | 設定画面（タイトル・戦闘の両方）に BGM の有無（ON/OFF）設定項目を追加し、戦闘開始時に難易度に応じた通常戦闘 BGM を再生 | 金 |
-| REQ | REQ-008, REQ-009 | Wave 3 遷移時のボス BGM への切替、勝敗確定時（`RESULT_WIN` / `RESULT_LOSE`）の BGM 停止、タイトル復帰時の `BGM_Title.wav` 再開を明記 | 金 |
-| NFR | NFR-003 | Windows / macOS 両環境での `data/bgm/*.wav` パス解決・HTML5 Audio ループ再生を確認 | 金 |
+| REQ | REQ-004 | 設定画面（タイトル・戦闘の両方）に BGM の有無（ON/OFF）設定項目を追加し、戦闘開始時に難易度に応じた通常戦闘 BGM をループ再生 | 金 |
+| REQ | REQ-008, REQ-009 | Wave 3 遷移時のボス BGM への切替（ループ再生）、勝敗確定時（`RESULT_WIN` / `RESULT_LOSE`）の BGM 停止、タイトル復帰時の `BGM_Title.mp3` ループ再生再開を明記 | 金 |
+| NFR | NFR-003 | Windows / macOS 両環境での `data/bgm/*.mp3` パス解決・HTML5 Audio ループ再生を確認 | 金 |
 | DES | DES-001 | `app/models.py` の `ScreenState` にタイトル画面設定用の `TITLE_SETTINGS` を追加（※共通契約変更） | 井居 |
-| DES | DES-005 | `app/battle_engine.py` の `BattleDataLoader.validate_required_assets()` に `data/bgm/` 配下 7 ファイル（`BGM_Title.wav`, `BGM_Battle_{Easy,Normal,Hard}.wav`, `BGM_Boss_{Easy,Normal,Hard}.wav`）の存在・読込検証を追加 | 金子 |
+| DES | DES-005 | `app/battle_engine.py` の `BattleDataLoader.validate_required_assets()` に `data/bgm/` 配下 7 ファイル（`BGM_Title.mp3`, `BGM_Battle_{Easy,Normal,Hard}.mp3`, `BGM_Boss_{Easy,Normal,Hard}.mp3`）の存在・読込検証を追加 | 金子 |
 | DES | DES-009 | `app/web_app.py` の `GameSessionController` に BGM ON/OFF 状態管理、切替コマンド（例: `toggle_bgm`）、タイトル画面での設定開閉（`TITLE_SETTINGS`）、および画面・難易度・Wave（1,2 vs 3）・勝敗に応じた `current_bgm` 決定ロジックを追加 | 金 |
-| DES | DES-010 | `app/web_app.py` の `GET /assets/bgm/...` 配信対応、および `app/static/`（HTML/CSS/JS）にタイトル画面設定ボタン、設定モーダルへの BGM ON/OFF 項目、HTML5 Audio によるループ BGM 再生・切替・勝敗時停止（ブラウザ自動再生制限対応含む）を追加 | 金 |
-| タスク | T-001, T-007, T-011（または BGM タスク新設）, T-012, T-014, T-015, T-017, T-018 | `ScreenState` 拡張、BGM 7 ファイル配置・WAV 検証、`BattleDataLoader` 検証、コントローラ・UI 実装、結合・手動テスト（M-01, M-02, M-06, M-07） | 井居 / 金子 / 金 / 全員 |
+| DES | DES-010 | `app/web_app.py` の `GET /assets/bgm/...`（`audio/mpeg`）配信対応、および `app/static/`（HTML/CSS/JS）にタイトル画面設定ボタン、設定モーダルへの BGM ON/OFF 項目、HTML5 Audio によるループ BGM 再生・切替・勝敗時停止（ブラウザ自動再生制限対応含む）を追加 | 金 |
+| タスク | T-001, T-007, T-011（または BGM タスク新設）, T-012, T-014, T-015, T-017, T-018 | `ScreenState` 拡張、BGM 7 ファイル配置・MP3 検証、`BattleDataLoader` 検証、コントローラ・UI 実装、結合・手動テスト（M-01, M-02, M-06, M-07） | 井居 / 金子 / 金 / 全員 |
 | テスト | tests/test_models.py | `ScreenState.TITLE_SETTINGS` 追加に伴う列挙型テスト更新 | 井居 |
-| テスト | tests/test_se_assets.py（または新規 tests/test_bgm_assets.py） | `data/bgm/` 配下 7 つの BGM `.wav` ファイルの存在・有効 PCM WAV 形式・`BattleDataLoader` 定義一致のテスト追加 | 金子 |
+| テスト | tests/test_se_assets.py（または新規 tests/test_bgm_assets.py） | `data/bgm/` 配下 7 つの BGM `.mp3` ファイルの存在・MP3 ヘッダ／非空検証・`BattleDataLoader` 定義一致のテスト追加 | 金子 |
 | テスト | tests/test_battle_engine.py | `_create_complete_data_dir` への BGM 7 ファイル追加、必須アセット検証（総数 39 → 46）・BGM 欠損時 `AssetLoadError` テスト追加 | 金子 |
-| テスト | tests/test_web_app.py | `TITLE_SETTINGS` / `BATTLE_SETTINGS` での BGM ON/OFF 切替、画面・難易度・Wave 別 `current_bgm` 決定、勝敗時 BGM 停止、`GET /assets/bgm/...` 配信、UI マークアップ・JS 検証のテスト更新・追加 | 金 |
-| 手動テスト | M-01, M-02, M-06, M-07 | タイトル・戦闘（Wave 1〜2）・ボス（Wave 3）の BGM 再生・切替、勝敗時停止、設定モーダル BGM ON/OFF、欠損時起動エラーの実機確認 | 全員 |
+| テスト | tests/test_web_app.py | `TITLE_SETTINGS` / `BATTLE_SETTINGS` での BGM ON/OFF 切替、画面・難易度・Wave 別 `current_bgm` 決定、勝敗時 BGM 停止、`GET /assets/bgm/...`（`audio/mpeg`）配信、UI マークアップ・JS 検証のテスト更新・追加 | 金 |
+| 手動テスト | M-01, M-02, M-06, M-07 | タイトル・戦闘（Wave 1〜2）・ボス（Wave 3）の BGM ループ再生・切替、勝敗時停止、設定モーダル BGM ON/OFF、欠損時起動エラーの実機確認 | 全員 |
 
 #### CR-005: ウィンドウメッセージの見易さ変更
 | 種類 | ID | 変更内容 | 担当者 |
@@ -132,7 +133,7 @@
 
 
 ### 判断（チームで決める）
-- 承認 / 却下 と その理由:
+- 承認 / 却下 と その理由:承認-より良いゲーム体験のため
 
 ### 反映結果
 | 文書 | 変更前バージョン | 変更後バージョン |
@@ -148,3 +149,5 @@
 | v0.2 | 2026-12-08 | CR-001（攻撃命中係数・MP回復量・ウェーブ遷移時MP回復の調整）を追加 |
 | v0.3 | 2026-12-10 | CR-001の書き換えとCR-002~005の追加 |
 | v0.4 | 2026-12-11 | CR-001〜CR-005 の影響分析欄を確認事項の決定内容に基づき記入 |
+| v0.5 | 2026-12-11 | CR-004 の BGM ファイル形式を `.wav` から `.mp3` へ変更 |
+| v0.6 | 2026-12-11 | CR-004 に各 BGM 音源をループ再生とする旨を追記 |
