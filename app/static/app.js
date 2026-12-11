@@ -219,106 +219,8 @@
   const activeVfxByEnemy = new Map();
   let deferredTransitionActive = false;
   let deferredState = null;
-  const monsterCatalog = new Map();
 
   const el = (id) => document.getElementById(id);
-
-  async function loadMonsterCatalog() {
-    try {
-      const resp = await fetch("/assets/enemy/assets/monsters.json", { cache: "force-cache" });
-      if (!resp.ok) return;
-      const list = await resp.json();
-      if (Array.isArray(list)) {
-        list.forEach((m) => {
-          if (m && m.id) monsterCatalog.set(m.id, m);
-        });
-        if (latestState && latestState.battle) {
-          renderMonsterInfo(latestState.battle);
-        }
-      }
-    } catch (_) {
-      // Ignore optional metadata fetch error
-    }
-  }
-
-  function renderMonsterInfo(battle) {
-    const enemies = Array.isArray(battle.enemies) ? battle.enemies : [];
-    if (enemies.length === 0) return;
-
-    const isBossWave = battle.wave_index === battle.total_waves;
-    const dodgePrompt = battle.dodge_prompt;
-    let focusIdx = -1;
-    if (battle.phase === "enemy_dodge" && dodgePrompt && dodgePrompt.enemy_instance_id) {
-      focusIdx = enemies.findIndex((e) => e.instance_id === dodgePrompt.enemy_instance_id);
-    }
-    if (focusIdx < 0 && battle.selected_target_index >= 0 && battle.selected_target_index < enemies.length) {
-      focusIdx = battle.selected_target_index;
-    }
-    if (focusIdx < 0 || !enemies[focusIdx].alive) {
-      const aliveIdx = enemies.findIndex((e) => e.alive);
-      focusIdx = aliveIdx >= 0 ? aliveIdx : 0;
-    }
-    const enemy = enemies[focusIdx];
-    if (!enemy) return;
-
-    const panel = el("region-monster-info");
-    if (panel) panel.classList.toggle("is-boss", isBossWave);
-
-    const badge = el("monster-info-badge");
-    if (badge) {
-      badge.textContent = isBossWave ? "BOSS" : `#${focusIdx + 1} TARGET`;
-      badge.classList.toggle("is-boss", isBossWave);
-    }
-
-    const imgEl = el("monster-info-img");
-    if (imgEl) {
-      const animCfg = getMonsterAnimConfig(enemy.monster_id);
-      imgEl.src = animCfg ? animCfg.portraitUrl : `/assets/enemy/assets/${enemy.image_path}`;
-      imgEl.alt = enemy.name;
-      imgEl.classList.toggle("pixel-sidebar-img", Boolean(animCfg && animCfg.pixelated));
-    }
-    const nameEl = el("monster-info-name");
-    if (nameEl) nameEl.textContent = enemy.name;
-
-    const hpPct = enemy.max_hp > 0 ? Math.max(0, Math.min(100, Math.round((enemy.hp / enemy.max_hp) * 100))) : 0;
-    const hpBar = el("monster-info-hp-bar");
-    if (hpBar) hpBar.style.width = `${hpPct}%`;
-    const hpText = el("monster-info-hp-text");
-    if (hpText) hpText.textContent = `${enemy.hp} / ${enemy.max_hp}`;
-
-    const atkEl = el("monster-info-atk");
-    if (atkEl) atkEl.textContent = String(enemy.atk);
-    const defEl = el("monster-info-def");
-    if (defEl) defEl.textContent = String(enemy.def);
-    const spdEl = el("monster-info-spd");
-    if (spdEl) spdEl.textContent = String(enemy.spd);
-
-    const statusEl = el("monster-info-statuses");
-    if (statusEl) {
-      const chips = [];
-      if (enemy.is_charged) {
-        chips.push('<span class="status-badge charge">力だめ</span>');
-      }
-      (enemy.statuses || []).forEach((s) => {
-        chips.push(`<span class="status-badge">${STATUS_LABELS[s.status_type] || s.status_type}(${s.remaining_turns})</span>`);
-      });
-      statusEl.innerHTML = chips.join("");
-      statusEl.classList.toggle("hidden", chips.length === 0);
-    }
-
-    const skillsEl = el("monster-info-skills");
-    if (skillsEl) {
-      const meta = monsterCatalog.get(enemy.monster_id);
-      if (meta && Array.isArray(meta.skills) && meta.skills.length > 0) {
-        const names = meta.skills.map((s) => s.name).join(" / ");
-        skillsEl.textContent = meta.special ? `技: ${names} ★${meta.special}` : `技: ${names}`;
-        skillsEl.classList.remove("hidden");
-      } else {
-        skillsEl.textContent = "";
-        skillsEl.classList.add("hidden");
-      }
-    }
-  }
 
   function buildHelpGrid() {
     const grid = el("help-pose-grid");
@@ -441,21 +343,16 @@
     return promises;
   }
 
-  function renderPoseIcon(slotEl, imgEl, placeholderEl, labelEl, poseId, guidanceText) {
+  function renderPoseIcon(imgEl, placeholderEl, labelEl, poseId, defaultLabel) {
     if (poseId && POSE_INFO[poseId]) {
       imgEl.src = `/assets/hand_sign/hand_${poseId}.jpg`;
       imgEl.classList.remove("hidden");
       placeholderEl.classList.add("hidden");
       labelEl.textContent = POSE_INFO[poseId].name;
-      labelEl.classList.remove("hidden");
-      if (slotEl) slotEl.dataset.hasPose = "true";
     } else {
       imgEl.classList.add("hidden");
-      placeholderEl.textContent = guidanceText;
       placeholderEl.classList.remove("hidden");
-      labelEl.textContent = "";
-      labelEl.classList.add("hidden");
-      if (slotEl) slotEl.dataset.hasPose = "false";
+      labelEl.textContent = defaultLabel;
     }
   }
 
@@ -463,61 +360,25 @@
     const battle = state.battle;
     if (!battle) return;
 
-    // Region 1 & 2: Unified Compact Hand HUD
+    // Region 1: Target dodge pose
     const dodgePrompt = battle.dodge_prompt;
     const targetPose = dodgePrompt ? dodgePrompt.target_pose : null;
-    const targetSlot = el("region-target-pose");
-    const recognizedSlot = el("region-recognized-pose");
-    const handHud = el("region-hand-hud");
-
     renderPoseIcon(
-      targetSlot,
       el("target-pose-img"),
       el("target-pose-placeholder"),
       el("target-pose-label"),
       targetPose,
-      targetPose ? "" : "自分のターン：下のポーズを3秒キープ"
+      "自分のターン"
     );
 
+    // Region 2: Recognized pose & 3s hold bar
     renderPoseIcon(
-      recognizedSlot,
       el("recognized-pose-img"),
       el("recognized-pose-placeholder"),
       el("recognized-pose-label"),
       state.recognized_pose,
-      state.hand_detected ? "未登録ポーズ" : (targetPose ? "手未検出" : "カメラに手を映してください")
+      state.hand_detected ? "未登録ポーズ" : "未検出"
     );
-
-    const hudMode = targetPose
-      ? "compare"
-      : state.recognized_pose
-        ? "recognized"
-        : "idle";
-    if (handHud) handHud.dataset.mode = hudMode;
-
-    const handState = state.recognized_pose
-      ? "matched"
-      : state.hand_detected
-        ? "detected"
-        : "missing";
-    if (handHud) handHud.dataset.handState = handState;
-    if (recognizedSlot) recognizedSlot.dataset.handState = handState;
-    const handBadge = el("recognized-hand-badge");
-    if (handBadge) handBadge.dataset.handState = handState;
-    const handIcon = el("recognized-hand-icon");
-    if (handIcon) {
-      handIcon.src = state.hand_detected
-        ? "/static/ui/icon-hand-on.png"
-        : "/static/ui/icon-hand-off.png";
-    }
-    const handText = el("recognized-hand-text");
-    if (handText) {
-      handText.textContent = state.recognized_pose
-        ? "認識中"
-        : state.hand_detected
-          ? "手検出中"
-          : "未検出";
-    }
     const pct = Math.round((state.hold_progress || 0) * 100);
     el("hold-progress-bar").style.width = `${pct}%`;
     el("hold-progress-text").textContent = `${(state.hold_elapsed || 0).toFixed(1)}s / ${(state.hold_required || 3.0).toFixed(1)}s`;
@@ -536,7 +397,6 @@
     el("battle-difficulty").textContent = DIFFICULTY_LABELS[battle.difficulty] || battle.difficulty;
     el("battle-phase").textContent = PHASE_LABELS[battle.phase] || battle.phase;
 
-    renderMonsterInfo(battle);
     const arenaEl = el("enemy-arena");
     if (arenaEl) arenaEl.classList.toggle("boss-wave", isBossWave);
 
@@ -1008,8 +868,6 @@
       screen === "battle" &&
       state.battle &&
       state.battle.phase === "enemy_dodge";
-    const handHudEl = el("region-hand-hud");
-    if (handHudEl) handHudEl.classList.toggle("dodge-active", Boolean(isDodge));
     el("region-target-pose").classList.toggle("dodge-active", Boolean(isDodge));
     el("region-game").classList.toggle("dodge-active", Boolean(isDodge));
   }
@@ -1125,7 +983,6 @@
   }
 
   buildHelpGrid();
-  loadMonsterCatalog();
   loadMonsterAnimManifest();
   setupListeners();
   pollState();
