@@ -60,8 +60,11 @@ class GamePhase(str, Enum):
     """Battle phase identifiers."""
 
     PLAYER_TURN = "player_turn"
+    PLAYER_ACTION_WAIT = "player_action_wait"
     ENEMY_TURN_PREPARE = "enemy_turn_prepare"
+    ENEMY_ATTACK_ANNOUNCE = "enemy_attack_announce"
     ENEMY_DODGE = "enemy_dodge"
+    ENEMY_ACTION_WAIT = "enemy_action_wait"
     WIN = "win"
     LOSE = "lose"
 
@@ -72,6 +75,7 @@ class ScreenState(str, Enum):
     STARTUP_ERROR = "startup_error"
     TITLE = "title"
     TITLE_HELP = "title_help"
+    TITLE_SETTINGS = "title_settings"
     BATTLE = "battle"
     BATTLE_HELP = "battle_help"
     BATTLE_SETTINGS = "battle_settings"
@@ -136,7 +140,7 @@ class HoldState:
 
     current_pose: PoseId | None
     elapsed_seconds: float
-    required_seconds: float = 3.0
+    required_seconds: float = 2.5
     confirmed_pose: PoseId | None = None
 
 
@@ -169,7 +173,7 @@ class PlayerState:
     max_mp: int = 100
     atk: int = 15
     def_: int = 5
-    spd: int = 20
+    spd: int = 25
     statuses: list[StatusEffect] = field(default_factory=list)
     is_charged: bool = False
 

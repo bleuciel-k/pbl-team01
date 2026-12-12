@@ -79,22 +79,37 @@ class TestModelsEnumsAndConstants(unittest.TestCase):
         self.assertEqual(Difficulty.HARD.value, "hard")
         self.assertIsInstance(Difficulty.NORMAL, str)
 
-    def test_REQ_001_REQ_008_REQ_009_status_phase_screen_enums(self) -> None:
-        """REQ-001, REQ-008, REQ-009: StatusType, GamePhase, ScreenState use lowercase snake_case values."""
+    def test_REQ_001_REQ_004_REQ_005_REQ_006_REQ_008_REQ_009_status_phase_screen_enums(self) -> None:
+        """REQ-001, REQ-004, REQ-005, REQ-006, REQ-008, REQ-009: StatusType, GamePhase, ScreenState match DES-001."""
         self.assertEqual(
             {s.value for s in StatusType},
             {"atk_up", "def_up", "spd_up", "atk_down", "def_down", "spd_down", "poison"},
         )
         self.assertEqual(
             {p.value for p in GamePhase},
-            {"player_turn", "enemy_turn_prepare", "enemy_dodge", "win", "lose"},
+            {
+                "player_turn",
+                "player_action_wait",
+                "enemy_turn_prepare",
+                "enemy_attack_announce",
+                "enemy_dodge",
+                "enemy_action_wait",
+                "win",
+                "lose",
+            },
         )
+        self.assertEqual(GamePhase.PLAYER_ACTION_WAIT.value, "player_action_wait")
+        self.assertEqual(GamePhase.ENEMY_ATTACK_ANNOUNCE.value, "enemy_attack_announce")
+        self.assertEqual(GamePhase.ENEMY_ACTION_WAIT.value, "enemy_action_wait")
+        self.assertIsInstance(GamePhase.PLAYER_ACTION_WAIT, str)
+
         self.assertEqual(
             {sc.value for sc in ScreenState},
             {
                 "startup_error",
                 "title",
                 "title_help",
+                "title_settings",
                 "battle",
                 "battle_help",
                 "battle_settings",
@@ -103,13 +118,15 @@ class TestModelsEnumsAndConstants(unittest.TestCase):
                 "result_lose",
             },
         )
+        self.assertEqual(ScreenState.TITLE_SETTINGS.value, "title_settings")
+        self.assertIsInstance(ScreenState.TITLE_SETTINGS, str)
 
 
 class TestModelsDataclasses(unittest.TestCase):
     """Test dataclasses, defaults, validation, and JSON serialization."""
 
-    def test_REQ_004_REQ_005_pose_result_and_hold_state(self) -> None:
-        """REQ-004, REQ-005: PoseResult and HoldState are frozen and store recognition fields."""
+    def test_REQ_004_REQ_005_REQ_006_pose_result_and_hold_state(self) -> None:
+        """REQ-004, REQ-005, REQ-006: PoseResult and HoldState are frozen and HoldState defaults to 2.5s."""
         landmarks = np.zeros((21, 3), dtype=np.float32)
         pose_res = PoseResult(
             pose_id=PoseId.PEACE,
@@ -125,10 +142,8 @@ class TestModelsDataclasses(unittest.TestCase):
         hold = HoldState(
             current_pose=PoseId.PEACE,
             elapsed_seconds=1.5,
-            required_seconds=3.0,
-            confirmed_pose=None,
         )
-        self.assertEqual(hold.required_seconds, 3.0)
+        self.assertEqual(hold.required_seconds, 2.5)
         self.assertIsNone(hold.confirmed_pose)
 
         with self.assertRaises(AttributeError):
@@ -137,7 +152,7 @@ class TestModelsDataclasses(unittest.TestCase):
             hold.elapsed_seconds = 2.0  # type: ignore[misc]
 
     def test_REQ_005_REQ_008_player_and_enemy_state_defaults_and_validation(self) -> None:
-        """REQ-005, REQ-008: PlayerState defaults match spec and negative hp/mp/turns raise ValueError."""
+        """REQ-005, REQ-008: PlayerState defaults match spec (including spd=25) and negative hp/mp/turns raise ValueError."""
         player = PlayerState()
         self.assertEqual(player.hp, 30)
         self.assertEqual(player.max_hp, 30)
@@ -145,7 +160,7 @@ class TestModelsDataclasses(unittest.TestCase):
         self.assertEqual(player.max_mp, 100)
         self.assertEqual(player.atk, 15)
         self.assertEqual(player.def_, 5)
-        self.assertEqual(player.spd, 20)
+        self.assertEqual(player.spd, 25)
         self.assertEqual(player.statuses, [])
         self.assertFalse(player.is_charged)
 
@@ -226,6 +241,7 @@ class TestModelsDataclasses(unittest.TestCase):
         self.assertEqual(parsed["difficulty"], "normal")
         self.assertEqual(parsed["phase"], "enemy_dodge")
         self.assertEqual(parsed["player"]["def"], 5)
+        self.assertEqual(parsed["player"]["spd"], 25)
         self.assertNotIn("def_", parsed["player"])
         self.assertEqual(parsed["player"]["statuses"][0]["status_type"], "def_up")
         self.assertEqual(parsed["enemies"][0]["def"], 3)
@@ -241,6 +257,31 @@ class TestModelsDataclasses(unittest.TestCase):
         )
         self.assertTrue(action_result.accepted)
         self.assertEqual(action_result.snapshot, snapshot)
+
+    def test_REQ_005_REQ_006_REQ_008_REQ_009_battle_snapshot_wait_phases_to_dict(self) -> None:
+        """REQ-005, REQ-006, REQ-008, REQ-009: BattleSnapshot.to_dict() serializes wait/announce phases and spd=25."""
+        for phase, expected_phase_str in (
+            (GamePhase.PLAYER_ACTION_WAIT, "player_action_wait"),
+            (GamePhase.ENEMY_ATTACK_ANNOUNCE, "enemy_attack_announce"),
+            (GamePhase.ENEMY_ACTION_WAIT, "enemy_action_wait"),
+        ):
+            with self.subTest(phase=phase):
+                snapshot = BattleSnapshot(
+                    difficulty=Difficulty.EASY,
+                    wave_index=1,
+                    total_waves=3,
+                    phase=phase,
+                    player=PlayerState(),
+                    enemies=[],
+                    selected_target_index=0,
+                    dodge_prompt=None,
+                    logs=["行動宣言"],
+                    sound_events=[],
+                )
+                parsed = json.loads(json.dumps(snapshot.to_dict(), ensure_ascii=False))
+                self.assertEqual(parsed["phase"], expected_phase_str)
+                self.assertEqual(parsed["player"]["spd"], 25)
+                self.assertIsNone(parsed["dodge_prompt"])
 
 
 class TestModelsExceptions(unittest.TestCase):
