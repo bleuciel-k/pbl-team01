@@ -41,6 +41,16 @@ EXPECTED_SE_FILES: tuple[str, ...] = (
     "select.wav",
 )
 
+EXPECTED_BGM_FILES: tuple[str, ...] = (
+    "BGM_Title.mp3",
+    "BGM_Battle_Easy.mp3",
+    "BGM_Battle_Normal.mp3",
+    "BGM_Battle_Hard.mp3",
+    "BGM_Boss_Easy.mp3",
+    "BGM_Boss_Normal.mp3",
+    "BGM_Boss_Hard.mp3",
+)
+
 EXPECTED_PATTERNS: dict[Difficulty, list[list[list[str]]]] = {
     Difficulty.EASY: [
         [
@@ -127,10 +137,12 @@ def _create_complete_data_dir(root: Path) -> Path:
     enemy_image_dir = enemy_assets_dir / "image"
     hand_sign_dir = root / "hand_sign"
     se_dir = root / "se"
+    bgm_dir = root / "bgm"
 
     enemy_image_dir.mkdir(parents=True, exist_ok=True)
     hand_sign_dir.mkdir(parents=True, exist_ok=True)
     se_dir.mkdir(parents=True, exist_ok=True)
+    bgm_dir.mkdir(parents=True, exist_ok=True)
 
     shutil.copy2(
         REPO_DATA_DIR / "enemy" / "assets" / "monsters.json",
@@ -154,6 +166,9 @@ def _create_complete_data_dir(root: Path) -> Path:
 
     for se_name in EXPECTED_SE_FILES:
         (se_dir / se_name).write_bytes(b"RIFF_DUMMY")
+
+    for bgm_name in EXPECTED_BGM_FILES:
+        (bgm_dir / bgm_name).write_bytes(b"\xff\xfb\xb0\x00" + b"\x00" * 16)
 
     pose_templates_payload = {
         "version": "1.0",
@@ -237,12 +252,13 @@ class TestBattleDataLoader(unittest.TestCase):
                     for pose in PoseId
                 ),
                 *(data_dir / "se" / se_name for se_name in EXPECTED_SE_FILES),
+                *(data_dir / "bgm" / bgm_name for bgm_name in EXPECTED_BGM_FILES),
             }
             monsters = loader.load_monsters()
             for monster in monsters.values():
                 expected_paths.add(data_dir / "enemy" / "assets" / monster["image"])
 
-            self.assertEqual(len(expected_paths), 39)
+            self.assertEqual(len(expected_paths), 46)
             self.assertEqual(set(validated), expected_paths)
 
     def test_REQ_001_NFR_003_missing_enemy_image_raises_asset_load_error(self) -> None:
@@ -286,6 +302,28 @@ class TestBattleDataLoader(unittest.TestCase):
                     with self.assertRaises(AssetLoadError) as ctx:
                         loader.validate_required_assets()
                     self.assertIn(str(missing), str(ctx.exception))
+
+    def test_REQ_001_REQ_002_NFR_003_missing_bgm_mp3_raises_asset_load_error(self) -> None:
+        """REQ-001, REQ-002, NFR-003: Missing any of the 7 required BGM .mp3 files raises AssetLoadError with path."""
+        for bgm_name in EXPECTED_BGM_FILES:
+            with self.subTest(bgm=bgm_name):
+                with tempfile.TemporaryDirectory() as tmp:
+                    data_dir = _create_complete_data_dir(Path(tmp))
+                    missing = data_dir / "bgm" / bgm_name
+                    missing.unlink()
+
+                    loader = BattleDataLoader(data_dir)
+                    with self.assertRaises(AssetLoadError) as ctx:
+                        loader.validate_required_assets()
+                    self.assertIn(str(missing), str(ctx.exception))
+
+    def test_REQ_001_REQ_002_NFR_003_validate_required_assets_on_repo_data(self) -> None:
+        """REQ-001, REQ-002, NFR-003: Repository data/ directory passes validate_required_assets() with all 46 files."""
+        loader = BattleDataLoader(REPO_DATA_DIR)
+        validated = loader.validate_required_assets()
+        self.assertEqual(len(validated), 46)
+        for bgm_name in EXPECTED_BGM_FILES:
+            self.assertIn(REPO_DATA_DIR / "bgm" / bgm_name, validated)
 
     def test_REQ_001_missing_json_files_raise_asset_load_error(self) -> None:
         """REQ-001: Missing monsters.json, patterns.json, or pose_templates.json raises AssetLoadError with path."""

@@ -38,6 +38,16 @@ REQUIRED_SE_FILES: tuple[str, ...] = (
     "select.wav",
 )
 
+REQUIRED_BGM_FILES: tuple[str, ...] = (
+    "BGM_Title.mp3",
+    "BGM_Battle_Easy.mp3",
+    "BGM_Battle_Normal.mp3",
+    "BGM_Battle_Hard.mp3",
+    "BGM_Boss_Easy.mp3",
+    "BGM_Boss_Normal.mp3",
+    "BGM_Boss_Hard.mp3",
+)
+
 EXPECTED_WAVES_PER_PATTERN = 3
 
 _REQUIRED_MONSTER_FIELDS: tuple[str, ...] = (
@@ -65,6 +75,8 @@ def _is_number(value: Any) -> bool:
 
 class BattleDataLoader:
     """Loads enemy/pattern data and validates required game assets (DES-005)."""
+
+    REQUIRED_BGM_FILES: tuple[str, ...] = REQUIRED_BGM_FILES
 
     def __init__(self, data_dir: Path) -> None:
         self.data_dir: Path = Path(data_dir)
@@ -241,7 +253,7 @@ class BattleDataLoader:
         return patterns
 
     def validate_required_assets(self) -> list[Path]:
-        """Validate all required JSON, template, image, and SE assets and return their paths."""
+        """Validate all required JSON, template, image, SE, and BGM assets and return their paths."""
         validated: list[Path] = []
         seen: set[Path] = set()
 
@@ -270,6 +282,8 @@ class BattleDataLoader:
             asset_paths.append(self.data_dir / "hand_sign" / f"hand_{pose.value}.jpg")
         for se_name in REQUIRED_SE_FILES:
             asset_paths.append(self.data_dir / "se" / se_name)
+        for bgm_name in self.REQUIRED_BGM_FILES:
+            asset_paths.append(self.data_dir / "bgm" / bgm_name)
 
         missing_paths: list[Path] = []
         for asset_path in asset_paths:
