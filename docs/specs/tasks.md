@@ -172,7 +172,7 @@
   - 確認方法: 目視レビュー
   - ファイル: `docs/specs/game/status.md`, `docs/specs/game/flow.md`
 
-- [ ] T-020 `app/models.py` 共通契約の CR-001〜CR-004 対応（関連: T-001）
+- [x] T-020 `app/models.py` 共通契約の CR-001〜CR-004 対応（関連: T-001）
   - 担当者: 共通基盤（井居）
   - ブランチ: `T-020-models-cr001-004`
   - 対応: CR-001, CR-002, CR-003, CR-004 / REQ-001, REQ-004, REQ-005, REQ-006, REQ-008, REQ-009 / DES-001
