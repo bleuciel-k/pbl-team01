@@ -1,6 +1,6 @@
 # タスクリスト: Victory Sign
 
-- バージョン: v0.4
+- バージョン: v0.5
 - 対応: requirements.md v1.6 / design.md v0.5
 
 ## 記入ルール
@@ -13,7 +13,7 @@
 ## 担当者別タスク
 
 ### 共通基盤（`app/models.py`）
-- [ ] T-001 共通データ型・列挙型・例外定義のテスト作成と実装
+- [x] T-001 共通データ型・列挙型・例外定義のテスト作成と実装
   - 担当者: 共通基盤（井居）
   - ブランチ: `T-001-models`
   - 対応: REQ-001, REQ-002, REQ-004, REQ-005, REQ-006, REQ-008, REQ-009, NFR-001, NFR-002 / DES-001
@@ -22,7 +22,7 @@
   - ファイル: `app/__init__.py`, `app/models.py`, `tests/test_models.py`
 
 ### 認識モジュール担当（`app/hand_recognizer.py`）
-- [ ] T-002 `CameraCapture` のテスト作成と実装
+- [x] T-002 `CameraCapture` のテスト作成と実装
   - 担当者: 認識担当（井居）
   - ブランチ: `T-002-camera-capture`
   - 対応: REQ-004, NFR-002, NFR-003, NFR-004 / DES-002
@@ -30,7 +30,7 @@
   - 確認方法: 自動テスト
   - ファイル: `app/hand_recognizer.py`, `tests/test_hand_recognizer.py`
 
-- [ ] T-003 `HandPoseClassifier` 骨格抽出・正規化ロジックのテスト作成と実装
+- [x] T-003 `HandPoseClassifier` 骨格抽出・正規化ロジックのテスト作成と実装
   - 担当者: 認識担当（井居）
   - ブランチ: `T-003-pose-normalize`
   - 対応: REQ-004, REQ-005, REQ-006, NFR-002, NFR-004 / DES-003
@@ -38,7 +38,7 @@
   - 確認方法: 自動テスト
   - ファイル: `app/hand_recognizer.py`, `tests/test_hand_recognizer.py`
 
-- [ ] T-004 テスト画像セット（`data/test_images/`）と見本ベクトル（`data/pose_templates.json`）の作成
+- [x] T-004 テスト画像セット（`data/test_images/`）と見本ベクトル（`data/pose_templates.json`）の作成
   - 担当者: 認識担当（井居）
   - ブランチ: `T-004-pose-templates`
   - 対応: REQ-001, REQ-005, REQ-006, NFR-005 / DES-003
@@ -46,7 +46,7 @@
   - 確認方法: 自動テスト
   - ファイル: `data/pose_templates.json`, `data/test_images/`, `tests/test_hand_recognizer.py`
 
-- [ ] T-005 `HandPoseClassifier.classify_frame()` のテスト作成・実装と認識精度 90% 以上検証
+- [x] T-005 `HandPoseClassifier.classify_frame()` のテスト作成・実装と認識精度 90% 以上検証
   - 担当者: 認識担当（井居）
   - ブランチ: `T-005-pose-classify`
   - 対応: REQ-001, REQ-005, REQ-006, NFR-005 / DES-003
@@ -54,7 +54,7 @@
   - 確認方法: 自動テスト
   - ファイル: `app/hand_recognizer.py`, `tests/test_hand_recognizer.py`
 
-- [ ] T-006 `PoseHoldTracker`（2.5 秒連続保持・リセット判定）のテスト作成と実装
+- [x] T-006 `PoseHoldTracker`（2.5 秒連続保持・リセット判定）のテスト作成と実装
   - 担当者: 認識担当（井居）
   - ブランチ: `T-006-pose-hold-tracker`
   - 対応: REQ-005, REQ-006 / DES-004
@@ -63,7 +63,7 @@
   - ファイル: `app/hand_recognizer.py`, `tests/test_hand_recognizer.py`
 
 ### 戦闘ロジック担当（`app/battle_engine.py`）
-- [ ] T-007 `patterns.json` 作成と `BattleDataLoader` のテスト作成・実装
+- [x] T-007 `patterns.json` 作成と `BattleDataLoader` のテスト作成・実装
   - 担当者: 戦闘担当（金子）
   - ブランチ: `T-007-battle-data-loader`
   - 対応: REQ-001, REQ-002, NFR-003 / DES-005
@@ -71,7 +71,7 @@
   - 確認方法: 自動テスト
   - ファイル: `data/enemy/assets/patterns.json`, `app/battle_engine.py`, `tests/test_battle_engine.py`
 
-- [ ] T-008 `BattleEngine` 戦闘初期化・難易度適用・ターゲット制御のテスト作成と実装
+- [x] T-008 `BattleEngine` 戦闘初期化・難易度適用・ターゲット制御のテスト作成と実装
   - 担当者: 戦闘担当（金子）
   - ブランチ: `T-008-battle-init-target`
   - 対応: REQ-002, REQ-004, REQ-005, REQ-008 / DES-006
@@ -79,7 +79,7 @@
   - 確認方法: 自動テスト
   - ファイル: `app/battle_engine.py`, `tests/test_battle_engine.py`
 
-- [ ] T-009 `BattleEngine` 主人公ターン行動実行・状態計算（7 種スキル）のテスト作成と実装
+- [x] T-009 `BattleEngine` 主人公ターン行動実行・状態計算（7 種スキル）のテスト作成と実装
   - 担当者: 戦闘担当（金子）
   - ブランチ: `T-009-player-skills`
   - 対応: REQ-005, REQ-008, REQ-009 / DES-007
@@ -87,7 +87,7 @@
   - 確認方法: 自動テスト
   - ファイル: `app/battle_engine.py`, `tests/test_battle_engine.py`
 
-- [ ] T-010 `BattleEngine` 敵ターン進行・回避判定・特殊技・ラウンド終了のテスト作成と実装
+- [x] T-010 `BattleEngine` 敵ターン進行・回避判定・特殊技・ラウンド終了のテスト作成と実装
   - 担当者: 戦闘担当（金子）
   - ブランチ: `T-010-enemy-turn-dodge`
   - 対応: REQ-006, REQ-008, REQ-009 / DES-008
@@ -96,7 +96,7 @@
   - ファイル: `app/battle_engine.py`, `tests/test_battle_engine.py`
 
 ### Web/UI 担当（`app/web_app.py`, `app/static/`, `data/se/`）
-- [ ] T-011 効果音アセット（`data/se/*.wav`）の配置と検証テスト作成
+- [x] T-011 効果音アセット（`data/se/*.wav`）の配置と検証テスト作成
   - 担当者: Web/UI担当（金子）
   - ブランチ: `T-011-se-assets`
   - 対応: REQ-001, REQ-005, REQ-006, REQ-008, REQ-009 / DES-005, DES-010
@@ -104,7 +104,7 @@
   - 確認方法: 自動テスト
   - ファイル: `data/se/*.wav`, `tests/test_se_assets.py`
 
-- [ ] T-012 `GameSessionController` 起動検証・画面遷移・コマンド制御のテスト作成と実装
+- [x] T-012 `GameSessionController` 起動検証・画面遷移・コマンド制御のテスト作成と実装
   - 担当者: Web/UI担当（金）
   - ブランチ: `T-012-session-controller`
   - 対応: REQ-001, REQ-002, REQ-003, REQ-004, REQ-008, REQ-009 / DES-009
@@ -112,7 +112,7 @@
   - 確認方法: 自動テスト
   - ファイル: `app/web_app.py`, `tests/test_web_app.py`
 
-- [ ] T-013 `GameSessionController` フレーム処理・5 秒回避タイマー・遷移待機タイマー・非同期ループのテスト作成と実装
+- [x] T-013 `GameSessionController` フレーム処理・5 秒回避タイマー・遷移待機タイマー・非同期ループのテスト作成と実装
   - 担当者: Web/UI担当（金）
   - ブランチ: `T-013-frame-dodge-timer`
   - 対応: REQ-003, REQ-004, REQ-005, REQ-006, REQ-009, NFR-004 / DES-009
@@ -120,7 +120,7 @@
   - 確認方法: 自動テスト
   - ファイル: `app/web_app.py`, `tests/test_web_app.py`
 
-- [ ] T-014 `BattleWebServer`（HTTP API・MJPEG 配信・静的配信）のテスト作成と実装
+- [x] T-014 `BattleWebServer`（HTTP API・MJPEG 配信・静的配信）のテスト作成と実装
   - 担当者: Web/UI担当（金）
   - ブランチ: `T-014-web-server-api`
   - 対応: REQ-001, REQ-004, NFR-001, NFR-002, NFR-003, NFR-004 / DES-010
@@ -128,7 +128,7 @@
   - 確認方法: 自動テスト
   - ファイル: `app/web_app.py`, `tests/test_web_app.py`
 
-- [ ] T-015 ブラウザ UI（タイトル・6 分割戦闘画面・モーダル・キーボード・SE/BGM 再生）の実装
+- [x] T-015 ブラウザ UI（タイトル・6 分割戦闘画面・モーダル・キーボード・SE/BGM 再生）の実装
   - 担当者: Web/UI担当（金）
   - ブランチ: `T-015-browser-ui`
   - 対応: REQ-001, REQ-002, REQ-003, REQ-004, REQ-005, REQ-006, REQ-008, REQ-009 / DES-010
@@ -137,7 +137,7 @@
   - ファイル: `app/static/index.html`, `app/static/style.css`, `app/static/app.js`
 
 ## 統合と確認
-- [ ] T-016 NFR 静的検査（許可ライブラリ・Python 3.10+ 互換）のテスト作成と確認
+- [x] T-016 NFR 静的検査（許可ライブラリ・Python 3.10+ 互換）のテスト作成と確認
   - 担当者: リポジトリ管理（〈メンバ名〉）
   - ブランチ: `T-016-nfr-static-check`
   - 対応: NFR-001, NFR-002 / DES-001, DES-002, DES-003, DES-010
@@ -145,7 +145,7 @@
   - 確認方法: 自動テスト
   - ファイル: `tests/test_nfr_imports.py`
 
-- [ ] T-017 全モジュールの結合と全自動テストの実行
+- [x] T-017 全モジュールの結合と全自動テストの実行
   - 担当者: 全員（主担当: リポジトリ管理）
   - ブランチ: `T-017-integration-test`
   - 対応: REQ-001〜REQ-009, NFR-001〜NFR-005 / DES-001〜DES-010
@@ -153,7 +153,7 @@
   - 確認方法: 自動テスト
   - ファイル: `tests/`
 
-- [ ] T-018 Windows / macOS 両環境での手動テスト実施
+- [x] T-018 Windows / macOS 両環境での手動テスト実施
   - 担当者: 全員
   - ブランチ: `T-018-manual-test`
   - 対応: REQ-001〜REQ-009, NFR-003, NFR-004 / DES-001〜DES-010
@@ -254,3 +254,4 @@
 | v0.2 | 2026-12-01 | `requirements.md v1.0` / `design.md v0.2` に基づき、T-001〜T-018 のタスク分解・ブランチ名・完了条件・手動テスト項目（M-01〜M-07）を作成 |
 | v0.3 | 2026-12-01 | T-001〜T-015 の担当者名を更新 | アプリケーション名「Victory Sign」を反映（requirements.md v1.1 / design.md v0.3 に対応） |
 | v0.4 | 2026-12-11 | `requirements.md v1.6` / `design.md v0.5` および CR-001〜CR-005 を反映（既存タスク T-006〜T-015 および手動テスト M-01〜M-07 の仕様整合、CR-001〜CR-005 実装用の差分タスク T-019〜T-027 を追加） |
+| v0.5 | 2026-12-12 | T-018までにチェックを付加 |
