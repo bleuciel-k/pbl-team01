@@ -349,63 +349,63 @@ class TestPoseHoldTracker(unittest.TestCase):
 
     def test_REQ_005_REQ_006_invalid_hold_seconds_raises_value_error(self) -> None:
         """REQ-005, REQ-006: PoseHoldTracker raises ValueError when hold_seconds <= 0."""
-        for invalid in (0.0, -0.1, -3.0):
+        for invalid in (0.0, -0.1, -2.5):
             with self.assertRaises(ValueError):
                 PoseHoldTracker(hold_seconds=invalid)
 
-    def test_REQ_005_REQ_006_confirms_pose_after_continuous_3_seconds(self) -> None:
-        """REQ-005, REQ-006: Same non-None pose held >= 3.0s sets confirmed_pose."""
-        tracker = PoseHoldTracker(hold_seconds=3.0)
+    def test_REQ_005_REQ_006_confirms_pose_after_continuous_2_5_seconds(self) -> None:
+        """REQ-005, REQ-006: Default hold_seconds is 2.5 and same non-None pose held >= 2.5s sets confirmed_pose."""
+        tracker = PoseHoldTracker()
 
         state0 = tracker.update(PoseId.PEACE, timestamp=10.0)
         self.assertIsInstance(state0, HoldState)
         self.assertEqual(state0.current_pose, PoseId.PEACE)
         self.assertAlmostEqual(state0.elapsed_seconds, 0.0)
-        self.assertEqual(state0.required_seconds, 3.0)
+        self.assertEqual(state0.required_seconds, 2.5)
         self.assertIsNone(state0.confirmed_pose)
 
-        state1 = tracker.update(PoseId.PEACE, timestamp=12.9)
+        state1 = tracker.update(PoseId.PEACE, timestamp=12.4)
         self.assertEqual(state1.current_pose, PoseId.PEACE)
-        self.assertAlmostEqual(state1.elapsed_seconds, 2.9)
+        self.assertAlmostEqual(state1.elapsed_seconds, 2.4)
         self.assertIsNone(state1.confirmed_pose)
 
-        state2 = tracker.update(PoseId.PEACE, timestamp=13.0)
+        state2 = tracker.update(PoseId.PEACE, timestamp=12.5)
         self.assertEqual(state2.current_pose, PoseId.PEACE)
-        self.assertAlmostEqual(state2.elapsed_seconds, 3.0)
+        self.assertAlmostEqual(state2.elapsed_seconds, 2.5)
         self.assertEqual(state2.confirmed_pose, PoseId.PEACE)
 
-        state3 = tracker.update(PoseId.PEACE, timestamp=14.5)
+        state3 = tracker.update(PoseId.PEACE, timestamp=14.0)
         self.assertEqual(state3.current_pose, PoseId.PEACE)
-        self.assertAlmostEqual(state3.elapsed_seconds, 4.5)
+        self.assertAlmostEqual(state3.elapsed_seconds, 4.0)
         self.assertEqual(state3.confirmed_pose, PoseId.PEACE)
 
-    def test_REQ_005_REQ_006_resets_immediately_on_pose_change_or_none_at_2_9_seconds(
+    def test_REQ_005_REQ_006_resets_immediately_on_pose_change_or_none_at_2_4_seconds(
         self,
     ) -> None:
-        """REQ-005, REQ-006: Switching pose or receiving None at 2.9s resets immediately."""
-        tracker = PoseHoldTracker(hold_seconds=3.0)
+        """REQ-005, REQ-006: Switching pose or receiving None at 2.4s resets immediately."""
+        tracker = PoseHoldTracker()
 
         tracker.update(PoseId.PEACE, timestamp=0.0)
-        mid = tracker.update(PoseId.PEACE, timestamp=2.9)
-        self.assertAlmostEqual(mid.elapsed_seconds, 2.9)
+        mid = tracker.update(PoseId.PEACE, timestamp=2.4)
+        self.assertAlmostEqual(mid.elapsed_seconds, 2.4)
         self.assertIsNone(mid.confirmed_pose)
 
         # Switching to another pose resets elapsed_seconds and confirmed_pose.
-        switched = tracker.update(PoseId.PUNCH, timestamp=3.0)
+        switched = tracker.update(PoseId.PUNCH, timestamp=2.5)
         self.assertEqual(switched.current_pose, PoseId.PUNCH)
         self.assertAlmostEqual(switched.elapsed_seconds, 0.0)
         self.assertIsNone(switched.confirmed_pose)
 
-        # Hold new pose for 2.9s, then receive None -> immediate reset.
-        tracker.update(PoseId.PUNCH, timestamp=5.9)
-        cleared = tracker.update(None, timestamp=6.0)
+        # Hold new pose for 2.4s, then receive None -> immediate reset.
+        tracker.update(PoseId.PUNCH, timestamp=4.9)
+        cleared = tracker.update(None, timestamp=5.0)
         self.assertIsNone(cleared.current_pose)
         self.assertAlmostEqual(cleared.elapsed_seconds, 0.0)
         self.assertIsNone(cleared.confirmed_pose)
 
     def test_REQ_005_REQ_006_reset_and_get_state_return_initial_hold_state(self) -> None:
-        """REQ-005, REQ-006: get_state() reflects current HoldState and reset() clears all."""
-        tracker = PoseHoldTracker(hold_seconds=3.0)
+        """REQ-005, REQ-006: get_state() reflects default 2.5s HoldState and reset() clears all."""
+        tracker = PoseHoldTracker()
 
         initial = tracker.get_state()
         self.assertEqual(
@@ -413,17 +413,17 @@ class TestPoseHoldTracker(unittest.TestCase):
             HoldState(
                 current_pose=None,
                 elapsed_seconds=0.0,
-                required_seconds=3.0,
+                required_seconds=2.5,
                 confirmed_pose=None,
             ),
         )
 
         tracker.update(PoseId.GUN, timestamp=1.0)
-        tracker.update(PoseId.GUN, timestamp=4.2)
+        tracker.update(PoseId.GUN, timestamp=3.7)
         confirmed_state = tracker.get_state()
         self.assertEqual(confirmed_state.current_pose, PoseId.GUN)
-        self.assertAlmostEqual(confirmed_state.elapsed_seconds, 3.2)
-        self.assertEqual(confirmed_state.required_seconds, 3.0)
+        self.assertAlmostEqual(confirmed_state.elapsed_seconds, 2.7)
+        self.assertEqual(confirmed_state.required_seconds, 2.5)
         self.assertEqual(confirmed_state.confirmed_pose, PoseId.GUN)
 
         tracker.reset()
@@ -433,7 +433,7 @@ class TestPoseHoldTracker(unittest.TestCase):
             HoldState(
                 current_pose=None,
                 elapsed_seconds=0.0,
-                required_seconds=3.0,
+                required_seconds=2.5,
                 confirmed_pose=None,
             ),
         )
