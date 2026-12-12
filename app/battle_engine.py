@@ -308,7 +308,10 @@ PLAYER_TURN_START_MP_RECOVERY = 10
 PLAYER_MAX_MP = 100
 PLAYER_BASE_ATK = 15
 PLAYER_BASE_DEF = 5
-PLAYER_BASE_SPD = 20
+PLAYER_BASE_SPD = 25
+
+FAST_SIGN_BONUS_HP_RECOVERY = 1
+FAST_SIGN_BONUS_MP_RECOVERY = 2
 
 MAX_DAMAGE = 99
 CRITICAL_MULTIPLIER = 3.0
@@ -377,13 +380,13 @@ _PLAYER_SKILL_SPECS: dict[SkillId, dict[str, Any]] = {
         "name": "一刀両断",
         "mp_cost": 0,
         "power_rate": 1.0,
-        "acc": 1.1,
+        "acc": 1.0,
     },
     SkillId.SEIKEN_ZUKI: {
         "name": "正拳突き",
         "mp_cost": 0,
         "power_rate": 1.4,
-        "acc": 0.8,
+        "acc": 0.75,
     },
     SkillId.MAGIC_SHOT: {
         "name": "マジックショット",
@@ -888,6 +891,38 @@ class BattleEngine:
         self._sync_target_to_alive()
         self._apply_player_poison_damage(action_logs, sound_events)
 
+        self._phase = GamePhase.PLAYER_ACTION_WAIT
+        self._dodge_prompt = None
+        self._enemy_turn_queue = None
+        self._pending_enemy_action = None
+
+        self._logs.extend(action_logs)
+        self._sound_events = list(sound_events)
+        return BattleActionResult(
+            accepted=True,
+            reason="ok",
+            logs=list(action_logs),
+            sound_events=list(sound_events),
+            snapshot=self.get_snapshot(),
+        )
+
+    def complete_player_action_wait(self) -> BattleActionResult:
+        """Complete the post-action wait phase and transition to LOSE, next wave/WIN, or ENEMY_TURN_PREPARE (DES-007)."""
+        self._require_started()
+
+        if self._phase != GamePhase.PLAYER_ACTION_WAIT:
+            self._sound_events = []
+            return BattleActionResult(
+                accepted=False,
+                reason="invalid_phase",
+                logs=[],
+                sound_events=[],
+                snapshot=self.get_snapshot(),
+            )
+
+        action_logs: list[str] = []
+        sound_events: list[str] = []
+
         if self._player.hp <= 0:
             self._phase = GamePhase.LOSE
             self._dodge_prompt = None
@@ -1120,7 +1155,6 @@ class BattleEngine:
         sound_events: list[str],
     ) -> None:
         skill_name = str(skill["name"])
-        logs.append(f"{actor.name}の{skill_name}！")
 
         if skill_name == "守りがため":
             turns = 3 if actor.monster_id == "golem_07" else 2
@@ -1242,8 +1276,23 @@ class BattleEngine:
             total_hits=total_hits,
         )
 
+    def _apply_fast_sign_bonus(self, logs: list[str]) -> None:
+        prev_hp = self._player.hp
+        prev_mp = self._player.mp
+        self._player.hp = min(
+            self._player.max_hp,
+            self._player.hp + FAST_SIGN_BONUS_HP_RECOVERY,
+        )
+        self._player.mp = min(
+            self._player.max_mp,
+            self._player.mp + FAST_SIGN_BONUS_MP_RECOVERY,
+        )
+        hp_gain = self._player.hp - prev_hp
+        mp_gain = self._player.mp - prev_mp
+        logs.append(f"Fast Sign Bonus！ HPが{hp_gain}、MPが{mp_gain}回復した！")
+
     def prepare_next_enemy_action(self) -> BattleActionResult:
-        """Select and prepare the next alive enemy's action during ENEMY_TURN_PREPARE (DES-008)."""
+        """Select and announce the next alive enemy's action during ENEMY_TURN_PREPARE (DES-008)."""
         self._require_started()
 
         if self._phase != GamePhase.ENEMY_TURN_PREPARE:
@@ -1277,11 +1326,13 @@ class BattleEngine:
 
         if skill_name in _NON_ATTACK_ENEMY_SKILLS:
             self._dodge_prompt = None
-            self._pending_enemy_action = None
-            self._execute_non_attack_enemy_skill(
-                actor, skill, action_logs, sound_events
-            )
-            self._complete_enemy_actor_turn(actor, action_logs, sound_events)
+            self._pending_enemy_action = {
+                "actor_instance_id": actor.instance_id,
+                "skill": copy.deepcopy(skill),
+                "is_non_attack": True,
+            }
+            self._phase = GamePhase.ENEMY_ACTION_WAIT
+            action_logs.append(f"{actor.name}の{skill_name}！")
         else:
             total_hits = (
                 DEMON_KING_TRIPLE_HITS
@@ -1297,14 +1348,10 @@ class BattleEngine:
                 "hit_index": 1,
                 "total_hits": total_hits,
                 "charge_mult": charge_mult,
+                "is_non_attack": False,
             }
-            self._dodge_prompt = self._create_dodge_prompt(
-                actor,
-                skill_name,
-                hit_index=1,
-                total_hits=total_hits,
-            )
-            self._phase = GamePhase.ENEMY_DODGE
+            self._dodge_prompt = None
+            self._phase = GamePhase.ENEMY_ATTACK_ANNOUNCE
             action_logs.append(f"{actor.name}の{skill_name}！ ポーズをとって回避せよ！")
 
         self._logs.extend(action_logs)
@@ -1317,7 +1364,115 @@ class BattleEngine:
             snapshot=self.get_snapshot(),
         )
 
-    def resolve_enemy_dodge(self, is_dodged: bool) -> BattleActionResult:
+    def begin_enemy_dodge(self) -> BattleActionResult:
+        """Start the 5.0-second dodge prompt after the attack announcement wait (DES-008)."""
+        self._require_started()
+
+        if (
+            self._phase != GamePhase.ENEMY_ATTACK_ANNOUNCE
+            or self._pending_enemy_action is None
+            or bool(self._pending_enemy_action.get("is_non_attack", False))
+        ):
+            self._sound_events = []
+            return BattleActionResult(
+                accepted=False,
+                reason="invalid_phase",
+                logs=[],
+                sound_events=[],
+                snapshot=self.get_snapshot(),
+            )
+
+        pending = self._pending_enemy_action
+        actor = self._find_enemy_by_instance_id(str(pending["actor_instance_id"]))
+        if actor is None:
+            self._pending_enemy_action = None
+            self._dodge_prompt = None
+            self._sound_events = []
+            return BattleActionResult(
+                accepted=False,
+                reason="invalid_phase",
+                logs=[],
+                sound_events=[],
+                snapshot=self.get_snapshot(),
+            )
+
+        skill_name = str(pending["skill"]["name"])
+        hit_index = int(pending["hit_index"])
+        total_hits = int(pending["total_hits"])
+
+        self._dodge_prompt = self._create_dodge_prompt(
+            actor,
+            skill_name,
+            hit_index=hit_index,
+            total_hits=total_hits,
+        )
+        self._phase = GamePhase.ENEMY_DODGE
+        self._sound_events = []
+        return BattleActionResult(
+            accepted=True,
+            reason="ok",
+            logs=[],
+            sound_events=[],
+            snapshot=self.get_snapshot(),
+        )
+
+    def resolve_enemy_non_attack_action(self) -> BattleActionResult:
+        """Apply the announced non-attack enemy skill's effect, SE, and post-action progression (DES-008)."""
+        self._require_started()
+
+        if (
+            self._phase != GamePhase.ENEMY_ACTION_WAIT
+            or self._pending_enemy_action is None
+            or not bool(self._pending_enemy_action.get("is_non_attack", False))
+        ):
+            self._sound_events = []
+            return BattleActionResult(
+                accepted=False,
+                reason="invalid_phase",
+                logs=[],
+                sound_events=[],
+                snapshot=self.get_snapshot(),
+            )
+
+        pending = self._pending_enemy_action
+        actor = self._find_enemy_by_instance_id(str(pending["actor_instance_id"]))
+        if actor is None:
+            self._pending_enemy_action = None
+            self._dodge_prompt = None
+            self._sound_events = []
+            return BattleActionResult(
+                accepted=False,
+                reason="invalid_phase",
+                logs=[],
+                sound_events=[],
+                snapshot=self.get_snapshot(),
+            )
+
+        skill: dict[str, Any] = pending["skill"]
+        self._pending_enemy_action = None
+        self._dodge_prompt = None
+
+        action_logs: list[str] = []
+        sound_events: list[str] = []
+
+        self._execute_non_attack_enemy_skill(actor, skill, action_logs, sound_events)
+        self._complete_enemy_actor_turn(actor, action_logs, sound_events)
+
+        self._logs.extend(action_logs)
+        self._sound_events = list(sound_events)
+        return BattleActionResult(
+            accepted=True,
+            reason="ok",
+            logs=list(action_logs),
+            sound_events=list(sound_events),
+            snapshot=self.get_snapshot(),
+        )
+
+    def resolve_enemy_dodge(
+        self,
+        is_dodged: bool,
+        fast_dodge: bool = False,
+    ) -> BattleActionResult:
         """Resolve the current enemy attack's dodge outcome during ENEMY_DODGE (DES-008)."""
         self._require_started()
 
@@ -1325,6 +1480,7 @@ class BattleEngine:
             self._phase != GamePhase.ENEMY_DODGE
             or self._pending_enemy_action is None
             or self._dodge_prompt is None
+            or bool(self._pending_enemy_action.get("is_non_attack", False))
         ):
             self._sound_events = []
             return BattleActionResult(
@@ -1379,6 +1535,8 @@ class BattleEngine:
                     f"主人公は{actor.name}の{skill_name}（{hit_index}/{total_hits}撃目）を回避した！"
                 )
                 sound_events.append("dodge_success")
+                if fast_dodge:
+                    self._apply_fast_sign_bonus(action_logs)
             else:
                 power = actor_atk * float(skill["powerRate"]) * charge_mult
                 damage = self.calculate_damage(power, player_def)
@@ -1437,6 +1595,8 @@ class BattleEngine:
         if is_dodged:
             action_logs.append(f"主人公は{actor.name}の{skill_name}を回避した！")
             sound_events.append("dodge_success")
+            if fast_dodge:
+                self._apply_fast_sign_bonus(action_logs)
 
             if actor.monster_id == "zombie_04" and skill_name == "ゾンビウイルス":
                 if self._rng.random() < 0.5:
