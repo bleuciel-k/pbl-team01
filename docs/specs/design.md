@@ -1,8 +1,8 @@
 # 設計書: Victory Sign
 
-- バージョン: v0.5
-- 対応する要求仕様書: docs/specs/requirements.md v1.6
-- 最終更新日: 2026-12-11
+- バージョン: v0.6
+- 対応する要求仕様書: docs/specs/requirements.md v1.7
+- 最終更新日: 2026-12-13
 
 ## 1. 全体構成（モジュール構成図）
 
@@ -29,7 +29,7 @@ flowchart LR
 ```
 
 ### データの流れ（箇条書き）
-1. **起動時検証**: `app/web_app.py` が `app/battle_engine.py`（`BattleDataLoader`）および `app/hand_recognizer.py`（`HandPoseClassifier`）を呼び出し、必須画像・音声（SE `.wav` および BGM 7曲 `.mp3`）・敵データ・見本ベクトルデータの読み込み可否を検証する。欠損・読込失敗時はエラー画面／メッセージを表示して安全に停止する（REQ-001）。
+1. **起動時検証**: `app/web_app.py` が `app/battle_engine.py`（`BattleDataLoader`）および `app/hand_recognizer.py`（`HandPoseClassifier`）を呼び出し、必須画像・音声（SE `.wav` 8種および BGM 8曲［`.mp3` 7曲 + `Victory.wav`］）・敵データ・見本ベクトルデータの読み込み可否を検証する。欠損・読込失敗時はエラー画面／メッセージを表示して安全に停止する（REQ-001）。
 2. **カメラ認識ループ（バックグラウンドスレッド）**: `app/web_app.py` のワーカースレッド（`threading.Thread`）が `app/hand_recognizer.py` の同期 API を周期呼び出しし、カメラ映像（BGR `np.ndarray`）の取得、MediaPipe Hands による 21 点骨格抽出、見本ベクトルとのコサイン類似度分類、2.5 秒連続保持判定を行う（REQ-004, REQ-005, REQ-006, NFR-004）。
 3. **戦闘進行（サーバ主導）**: `app/web_app.py` の `GameSessionController` が画面状態（タイトル／タイトル設定／戦闘／ヘルプ／戦闘設定／勝敗等）、5 秒回避タイマー、戦闘遷移待機タイマー（主人公行動後 2.0 秒、敵攻撃宣言後 1.5 秒、非攻撃技宣言後 1.0 秒）、および BGM ON/OFF・`current_bgm` を管理し、確定したポーズやキーボード操作・タイマー満了を `app/battle_engine.py` に渡して戦闘状態を更新する（REQ-001, REQ-002, REQ-004, REQ-005, REQ-006, REQ-008, REQ-009）。
 4. **ブラウザ表示・操作**: `app/web_app.py` の `ThreadingHTTPServer` が映像（MJPEG `/video_feed`）と画面・戦闘状態 JSON（`GET /api/state`）、および画像・SE・BGM 静的アセットを配信し、ブラウザ（`app/static/`）が 6 分割戦闘画面（HP/MP 領域直上に常時表示・スクロール可能な専用ダイアログ領域を配置）・タイトル画面・モーダル（ヘルプ／設定）の描画および HTML5 Audio による SE 再生・BGM ループ再生を行う。ユーザー操作は `POST /api/command` でサーバへ送信する（REQ-001〜REQ-006, REQ-008, REQ-009）。
@@ -40,8 +40,8 @@ flowchart LR
 |------------------------|------|--------|------------------|
 | `app/models.py` | 全モジュール間で共有する列挙型・定数・データクラス（ポーズID、難易度、認識結果、戦闘状態、待機フェーズ、画面状態、SEイベント等）・独自例外の定義。設計確定後は原則変更しない共通契約とする。 | 井居 | Python 標準ライブラリ（`dataclasses`, `enum`, `typing`, `pathlib`） |
 | `app/hand_recognizer.py` | OpenCV によるカメラ開閉・フレーム取得、MediaPipe Hands による 21 点 3D 関節座標抽出、座標正規化、`data/pose_templates.json` とのコサイン類似度＋しきい値による 10 種ポーズ分類、および 2.5 秒連続保持判定。UI・スレッド非依存の同期 API を提供する。 | 井居 | `app/models.py`, `cv2`, `numpy`, `mediapipe`, Python 標準ライブラリ（`json`, `math`, `pathlib`, `time`） |
-| `app/battle_engine.py` | 敵マスタ（`monsters.json`）・出現パターン（`patterns.json`）の読込、必須アセット（BGM 7曲含む）存在検証、難易度別ウェーブ編成、7 種スキルと 17 種敵の行動（非攻撃技の宣言・適用の 2 段階分離含む）・ダメージ・命中・Fast Sign Bonus・状態変化・毒・特殊効果計算、ターン進行、ウェーブ遷移、勝敗判定。UI・カメラ非依存。 | 金子 | `app/models.py`, Python 標準ライブラリ（`copy`, `json`, `math`, `pathlib`, `random`） |
-| `app/web_app.py`（および静的フロントエンド `app/static/index.html`, `style.css`, `app.js`） | Python 標準ライブラリ `ThreadingHTTPServer` によるローカル Web サーバ起動・既定ブラウザ起動、バックグラウンド `threading.Thread` でのカメラ・認識ループ、画面状態遷移（タイトル設定含む）、5 秒回避タイマー・遷移待機タイマー（2.0s/1.5s/1.0s）、BGM ON/OFF・`current_bgm` 制御、MJPEG 映像配信、REST API・アセット配信（BGM `.mp3` 含む）、ブラウザ側 6 分割 GUI（専用ダイアログ領域配置）描画・キーボード入力・HTML5 Audio による SE 再生および BGM ループ再生。 | 金 | `app/models.py`, `app/hand_recognizer.py`, `app/battle_engine.py`, `cv2`（JPEG エンコードのみ）, Python 標準ライブラリ（`http.server`, `json`, `pathlib`, `threading`, `time`, `urllib.parse`, `webbrowser`） |
+| `app/battle_engine.py` | 敵マスタ（`monsters.json`）・出現パターン（`patterns.json`）の読込、必須アセット（SE 8種・BGM 8曲含む）存在検証、難易度別ウェーブ編成、7 種スキルと 17 種敵の行動（非攻撃技の宣言・適用の 2 段階分離含む）・ダメージ・命中・Fast Sign Bonus・状態変化・毒・特殊効果計算、ターン進行、ウェーブ遷移、勝敗判定。UI・カメラ非依存。 | 金子 | `app/models.py`, Python 標準ライブラリ（`copy`, `json`, `math`, `pathlib`, `random`） |
+| `app/web_app.py`（および静的フロントエンド `app/static/index.html`, `style.css`, `app.js`） | Python 標準ライブラリ `ThreadingHTTPServer` によるローカル Web サーバ起動・既定ブラウザ起動、バックグラウンド `threading.Thread` でのカメラ・認識ループ、画面状態遷移（タイトル設定含む）、5 秒回避タイマー・遷移待機タイマー（2.0s/1.5s/1.0s）、BGM ON/OFF・`current_bgm` 制御、MJPEG 映像配信、REST API・アセット配信（BGM `.mp3` / `.wav` および Range 配信含む）、ブラウザ側 6 分割 GUI（専用ダイアログ領域配置）描画・キーボード入力・HTML5 Audio による SE 再生および BGM ループ再生。 | 金 | `app/models.py`, `app/hand_recognizer.py`, `app/battle_engine.py`, `cv2`（JPEG エンコードのみ）, Python 標準ライブラリ（`http.server`, `json`, `pathlib`, `threading`, `time`, `urllib.parse`, `webbrowser`） |
 
 > **3人分担の目安**: 「認識担当（`hand_recognizer.py`）」「戦闘担当（`battle_engine.py`）」「Web/UI 担当（`web_app.py` + `app/static/`）」の 3 領域に分割し、`app/models.py` の変更窓口は 3 人のいずれか（推奨: 戦闘担当または合意制）に割り当てる。
 
@@ -123,12 +123,13 @@ class HoldState:
      "hard": [ "..." ]
    }
    ```
-4. **効果音アセット（`data/se/*.wav`・新規配置）**:
-   - 例: `attack.wav`, `skill.wav`, `heal.wav`, `buff.wav`, `dodge_success.wav`, `damage.wav`, `victory.wav`, `defeat.wav`, `select.wav`
-5. **BGM アセット（`data/bgm/*.mp3`・新規配置・全曲ループ再生）**:
+4. **効果音アセット（`data/se/*.wav`・8 種）**:
+   - `attack.wav`, `skill.wav`, `heal.wav`, `buff.wav`, `dodge_success.wav`, `damage.wav`, `defeat.wav`, `select.wav`（`victory.wav` は CR-006 により BGM へ移行）
+5. **BGM アセット（`data/bgm/*.mp3` および `data/bgm/Victory.wav`・8 曲・全曲ループ再生）**:
    - タイトル画面: `BGM_Title.mp3`
    - 通常戦闘（Wave 1, 2）: `BGM_Battle_Easy.mp3`, `BGM_Battle_Normal.mp3`, `BGM_Battle_Hard.mp3`
    - ボス戦（Wave 3）: `BGM_Boss_Easy.mp3`, `BGM_Boss_Normal.mp3`, `BGM_Boss_Hard.mp3`
+   - 勝利画面（`RESULT_WIN`）: `Victory.wav`（大文字 `V`）
 
 ### 3.5 戦闘状態・スナップショットの形式（`app/models.py`）
 - `StatusEffect(status_type: StatusType, remaining_turns: int)`
@@ -229,11 +230,11 @@ class HoldState:
   - `validate_required_assets() -> list[Path]`
   - `load_monsters() -> dict[str, dict[str, Any]]`
   - `load_patterns() -> dict[Difficulty, list[list[list[str]]]]`
-  - 定数: `REQUIRED_BGM_FILES: tuple[str, ...]`（`BGM_Title.mp3`, `BGM_Battle_Easy.mp3`, `BGM_Battle_Normal.mp3`, `BGM_Battle_Hard.mp3`, `BGM_Boss_Easy.mp3`, `BGM_Boss_Normal.mp3`, `BGM_Boss_Hard.mp3`）
+  - 定数: `REQUIRED_SE_FILES: tuple[str, ...]`（`attack.wav`, `skill.wav`, `heal.wav`, `buff.wav`, `dodge_success.wav`, `damage.wav`, `defeat.wav`, `select.wav` の 8 種）、`REQUIRED_BGM_FILES: tuple[str, ...]`（`BGM_Title.mp3`, `BGM_Battle_Easy.mp3`, `BGM_Battle_Normal.mp3`, `BGM_Battle_Hard.mp3`, `BGM_Boss_Easy.mp3`, `BGM_Boss_Normal.mp3`, `BGM_Boss_Hard.mp3`, `Victory.wav` の 8 種）
 - 入力 / 出力:
   - 入力: リポジトリの `data/` ルートディレクトリパス（`pathlib.Path` により Windows / macOS 両対応）。
   - 出力:
-    - `validate_required_assets()`: 検証済み必須ファイル（`monsters.json`, `patterns.json`, `pose_templates.json`, 敵画像 17 種, ハンドサイン画像 10 種, 必須 SE `.wav` 9 種, 必須 BGM `.mp3` 7 種［計 46 ファイル］）のパス一覧。
+    - `validate_required_assets()`: 検証済み必須ファイル（`monsters.json`, `patterns.json`, `pose_templates.json`, 敵画像 17 種, ハンドサイン画像 10 種, 必須 SE `.wav` 8 種, 必須 BGM 8 種［`.mp3` 7 種 + `Victory.wav`］［計 46 ファイル］）のパス一覧。
     - `load_monsters()`: `monster_id` をキーとした敵マスタ辞書。
     - `load_patterns()`: `Difficulty` ごとの出現パターン候補リスト（各パターンは 3 ウェーブ分の `monster_id` リスト）。
 - 事前条件 / 事後条件:
@@ -280,7 +281,7 @@ class HoldState:
     - `pose_id` が 7 種スキル以外（回避専用ポーズ `good`, `ok`, `point`）の場合は行動を実行せず `accepted = False` でターンを維持する（AC-005-5）。
     - MP 不足の場合はターンを消費せず、`accepted = False` と「MPが足りません」等のダイアログメッセージを設定して再入力待ちを維持する（AC-005-4）。
     - 有効なスキル実行時は MP 消費・命中判定（一刀両断 `acc = 1.0`、正拳突き `acc = 0.75`、マジックショット `acc = 1.1`）・クリティカル判定（マジックショット 10% で威力 3 倍）・力だめ適用（攻撃技のみ威力 1.8 倍＆フラグ解除）・ダメージ適用（`min(99, floor(a^2 / (a + DEF)))`、大魔王の HP 1 一度耐え反映）・回復/毒解除/バフ付与・行動後毒ダメージ（最大 HP の 15%）を適用し、行動結果のウィンドウメッセージを出力して `phase = GamePhase.PLAYER_ACTION_WAIT` へ遷移する（AC-005-1, AC-005-2）。
-    - 行動結果メッセージ表示から 2.0 秒経過後に呼び出される `complete_player_action_wait()` で、主人公 HP <= 0 なら `GamePhase.LOSE`（AC-009-1）、敵が全滅していれば次ウェーブ生成（主人公の HP・MP・状態変化・力だめを引き継ぎ、敵ターンを経ない遷移でもターン開始時 MP +10 回復［上限 100］して `PLAYER_TURN`）または最終ウェーブなら `GamePhase.WIN`（AC-008-1）、生存敵が残っていれば `GamePhase.ENEMY_TURN_PREPARE` へ遷移する。
+    - 行動結果メッセージ表示から 2.0 秒経過後に呼び出される `complete_player_action_wait()` で、主人公 HP <= 0 なら `GamePhase.LOSE`（AC-009-1、`sound_events` に `"defeat"` を出力）、敵が全滅していれば次ウェーブ生成（主人公の HP・MP・状態変化・力だめを引き継ぎ、敵ターンを経ない遷移でもターン開始時 MP +10 回復［上限 100］して `PLAYER_TURN`）または最終ウェーブなら `GamePhase.WIN`（AC-008-1、勝利音は BGM `Victory.wav` へ一本化するため共通処理 `_handle_wave_cleared()` で `sound_events` に `"victory"` を含めない）、生存敵が残っていれば `GamePhase.ENEMY_TURN_PREPARE` へ遷移する。
 - 例外: なし（不正入力・MP 不足・フェーズ不一致は例外ではなく `BattleActionResult(accepted=False, ...)` として扱う）。
 - 担当者: 金子
 - 対応REQ: REQ-005, REQ-008, REQ-009
@@ -307,7 +308,7 @@ class HoldState:
       3. 大魔王「終末世界、独り。」（3 連撃）は最初の 1 撃目前のみ `ENEMY_ATTACK_ANNOUNCE`（1.5 秒待機）を経由し、1・2 撃目の `resolve_enemy_dodge()` 後は 1.5 秒待機を挟まず直ちに次撃の `DodgePrompt`（`hit_index = 2, 3`）で `phase = GamePhase.ENEMY_DODGE` へ連続遷移し、3 撃目解決後に他敵への余波を処理する。
     - `resolve_enemy_dodge(True, fast_dodge)` はダメージ 0・追加効果なし（ゾンビウイルスの外れ時自毒・メデューサ蛇の目の外れ時自爆・狂人サイコの衝動の余波など仕様固有の非命中時処理は `status.md` 通り適用）とし、回避成功ログ・SE を返す（AC-006-2）。さらに `fast_dodge == True` のときは "Fast Sign Bonus" として主人公の HP を +1（上限 30）・MP を +2（上限 100）回復し、ボーナス回復ログを出力する（`fast_dodge == False` 時は対象外）。
     - `resolve_enemy_dodge(False)` は主人公へのダメージ計算（DEF・状態変化反映）と追加効果（毒・デバフ・吸血回復・全回復等）を適用し、ログ・SE を返す（AC-006-3）。
-    - 各敵の行動完了時に敵自身の毒ダメージと主人公 HP <= 0 敗北判定（AC-009-1）を行い、全敵の行動完了後にラウンド終了処理（全生存キャラの状態変化残りターン -1、0 で解除）→ 敵全滅判定（ウェーブ遷移 / 勝利: AC-008-1）→ 主人公ターン開始処理（MP +10 上限 100、`PLAYER_TURN`）へ進める。
+    - 各敵の行動完了時に敵自身の毒ダメージと主人公 HP <= 0 敗北判定（AC-009-1）を行い、全敵の行動完了後にラウンド終了処理（全生存キャラの状態変化残りターン -1、0 で解除）→ 敵全滅判定（ウェーブ遷移 / 勝利: AC-008-1、敵ターン中の自滅・反射等による最終ウェーブ勝利でも共通処理 `_handle_wave_cleared()` により `sound_events` に `"victory"` を含めない）→ 主人公ターン開始処理（MP +10 上限 100、`PLAYER_TURN`）へ進める。
 - 例外: なし（フェーズ不一致時は `accepted = False` を返す）。
 - 担当者: 金子
 - 対応REQ: REQ-006, REQ-008, REQ-009
@@ -326,11 +327,11 @@ class HoldState:
   - 入力: `data_dir`、各依存コンポーネント（テスト時はモック注入可能、デフォルト `PoseHoldTracker(hold_seconds=2.5)`）、`process_frame` に BGR フレーム（`np.ndarray`, `uint8`, shape `(H, W, 3)`）と時刻 `now`、`handle_command` にコマンド文字列（`set_difficulty`, `start_game`, `open_help`, `close_help`, `open_settings`, `close_settings`, `toggle_mute`, `toggle_bgm`, `select_target`, `retry_camera`, `return_title`）とパラメータ辞書。
   - 出力: `get_state()` / `handle_command()` はブラウザ描画用の状態辞書（`screen`, `difficulty`, `muted`, `bgm_enabled`, `current_bgm`, `error_message`, `recognized_pose`, `hold_progress`, `battle`, `se_queue`, `fps` 等）。`get_latest_jpeg()` は最新カメラフレームの JPEG バイト列。
 - 事前条件 / 事後条件:
-  - 事前条件: `startup()` でアセット（BGM 7 曲含む）・見本データ検証を行う。失敗時は `screen = ScreenState.STARTUP_ERROR` とし `False` を返す（AC-001-3）。
+  - 事前条件: `startup()` でアセット（SE 8 種・BGM 8 曲含む）・見本データ検証を行う。失敗時は `screen = ScreenState.STARTUP_ERROR` とし `False` を返す（AC-001-3）。
   - 事後条件:
     - バックグラウンド `threading.Thread` がカメラ読込・分類・JPEG 生成を非同期実行し、HTTP レスポンスやタイマー更新をブロックしない（NFR-004）。
     - `TITLE` から `open_settings` で `ScreenState.TITLE_SETTINGS` へ遷移し、`close_settings` で `TITLE` へ戻る。`toggle_bgm` は `TITLE_SETTINGS` / `BATTLE_SETTINGS` で `bgm_enabled`（デフォルト `True`）を切り替える。
-    - `current_bgm` は画面状態・難易度・Wave・勝敗・`bgm_enabled` に応じて決定する：`bgm_enabled == False` または `RESULT_WIN` / `RESULT_LOSE` / `STARTUP_ERROR` 時は `None`、`TITLE` / `TITLE_HELP` / `TITLE_SETTINGS` 時は `"BGM_Title.mp3"`、戦闘系画面（`BATTLE`, `BATTLE_HELP`, `BATTLE_SETTINGS`, `BATTLE_CAMERA_ERROR`）の Wave 1・2 は `"BGM_Battle_{Easy|Normal|Hard}.mp3"`、Wave 3 は `"BGM_Boss_{Easy|Normal|Hard}.mp3"`。
+    - `current_bgm`（`_resolve_current_bgm()`）は画面状態・難易度・Wave・勝敗・`bgm_enabled` に応じて決定する：`bgm_enabled == False` または `RESULT_LOSE` / `STARTUP_ERROR` 時は `None`、`RESULT_WIN`（および `GamePhase.WIN`）時は `"Victory.wav"`、`TITLE` / `TITLE_HELP` / `TITLE_SETTINGS` 時は `"BGM_Title.mp3"`、戦闘系画面（`BATTLE`, `BATTLE_HELP`, `BATTLE_SETTINGS`, `BATTLE_CAMERA_ERROR`）の Wave 1・2 は `"BGM_Battle_{Easy|Normal|Hard}.mp3"`、Wave 3 は `"BGM_Boss_{Easy|Normal|Hard}.mp3"`。
     - `BATTLE_HELP` / `BATTLE_SETTINGS` / `BATTLE_CAMERA_ERROR` / `RESULT_WIN` / `RESULT_LOSE` / `TITLE` / `TITLE_HELP` / `TITLE_SETTINGS` の各状態、および戦闘中の遷移待機フェーズ（`PLAYER_ACTION_WAIT`, `ENEMY_ATTACK_ANNOUNCE`, `ENEMY_ACTION_WAIT`）ではポーズ認識結果による戦闘行動を一切実行しない（AC-003-3, AC-004-3, AC-005-3, AC-006-1, AC-006-4, AC-009-3）。
     - 戦闘遷移待機タイマー制御：`PLAYER_ACTION_WAIT` は 2.0 秒経過で `engine.complete_player_action_wait()`、`ENEMY_ATTACK_ANNOUNCE` は 1.5 秒経過で `engine.begin_enemy_dodge()`、`ENEMY_ACTION_WAIT` は 1.0 秒経過で `engine.resolve_enemy_non_attack_action()` を呼び出す。
     - `BATTLE_HELP` / `BATTLE_SETTINGS` / `BATTLE_CAMERA_ERROR` 中は 5.0 秒回避タイマーおよび各遷移待機タイマー（2.0s / 1.5s / 1.0s）の減算を一時停止し、復帰時に `PoseHoldTracker.reset()` を行う。
@@ -348,7 +349,7 @@ class HoldState:
   - HTTP エンドポイント仕様:
     - `GET /` → `app/static/index.html`（タイトル画面・6 分割戦闘画面・ヘルプ／設定モーダルを含む SPA）
     - `GET /static/<path>` → `app/static/` 配下の CSS / JS
-    - `GET /assets/<path>` → `data/` 配下の画像（`hand_sign/*.jpg`, `enemy/assets/image/*.png`）、SE（`se/*.wav`）、および BGM（`bgm/*.mp3`、`Content-Type: audio/mpeg`）※ディレクトリトラバーサル防止あり
+    - `GET /assets/<path>` → `data/` 配下の画像（`hand_sign/*.jpg`, `enemy/assets/image/*.png`）、SE（`se/*.wav`）、および BGM（`bgm/*.mp3`［`Content-Type: audio/mpeg`］、`bgm/Victory.wav`［`Content-Type: audio/wav`］）※ディレクトリトラバーサル防止あり。音声メディア（`audio/mpeg` および `audio/wav`）は `_serve_file()` にて Range リクエスト（`_send_media`・`Accept-Ranges: bytes`・`206 Partial Content`）に対応する
     - `GET /video_feed` → `Content-Type: multipart/x-mixed-replace; boundary=frame` による MJPEG リアルタイムカメラ映像
     - `GET /api/state` → `controller.get_state()` の JSON レスポンス（ブラウザ側 100ms 周期で取得し UI 更新・SE キュー再生・BGM 切替／停止）
     - `POST /api/command` → JSON ボディ `{"command": str, "payload": dict}` を `controller.handle_command()` へ転送し、更新後状態を JSON 返却
@@ -365,7 +366,7 @@ class HoldState:
     - `ENEMY_ATTACK_ANNOUNCE`（1.5 秒待機中）は手の見本アイコンと回避タイマーを非表示とし、`ENEMY_DODGE` へ遷移したタイミングで表示・カウントダウンを開始する。`ENEMY_ACTION_WAIT` では 1.0 秒経過後の応答に応じて非攻撃技の SE・効果を表示する。
     - キーボード操作（タイトル: 上下/左右で難易度選択・Enter で開始・H でヘルプ・Esc で設定開閉、戦闘: 左右/数字キーでターゲット切替・H でヘルプ・Esc で閉じる/設定、勝敗後: Enter でタイトルへ戻る）を `POST /api/command` に変換する。
     - `se_queue` のイベントに応じてブラウザの HTML5 Audio で SE を再生する（ミュート設定を反映）。
-    - `current_bgm` に応じてブラウザの HTML5 Audio（`loop = true`）で `GET /assets/bgm/<file>` をループ再生・切替し、`current_bgm == null`（BGM OFF・勝敗確定・エラー時）は即座に停止する。ブラウザの自動再生制限で再生が拒否された場合は、最初のユーザー操作（クリック／キー押下）時に自動再試行する。
+    - `current_bgm` に応じてブラウザの HTML5 Audio（`loop = true`、`syncBgm()`）で `GET /assets/bgm/<file>`（`.mp3` および `Victory.wav`）をループ再生・切替し、`current_bgm == null`（BGM OFF・敗北確定・エラー時）は即座に停止する。ブラウザの自動再生制限で再生が拒否された場合は、最初のユーザー操作（クリック／キー押下）時に自動再試行する。
     - 終了時（Ctrl+C 等）にバックグラウンドスレッドとカメラリソースを確実に解放する。
 - 例外:
   - `OSError`: ポートバインド失敗時（エラーメッセージ出力の上で安全終了）。
@@ -377,7 +378,7 @@ class HoldState:
 | 現在の状態 | イベント | 次の状態 | 備考 |
 |------------|----------|----------|------|
 | （起動前） | 起動・必須アセット検証成功 | `TITLE` | 難易度デフォルト `Normal`、BGM ON 時は `BGM_Title.mp3` をループ再生（AC-001-1, AC-002-3） |
-| （起動前） | 起動・必須アセット（BGM 7曲含む）／見本データ欠損または読込失敗 | `STARTUP_ERROR` | エラーメッセージ表示後に安全終了／停止（BGM 停止）（AC-001-3） |
+| （起動前） | 起動・必須アセット（SE 8種・BGM 8曲含む）／見本データ欠損または読込失敗 | `STARTUP_ERROR` | エラーメッセージ表示後に安全終了／停止（BGM 停止）（AC-001-3） |
 | `TITLE` | 難易度変更操作（Easy / Normal / Hard） | `TITLE` | 選択中難易度を更新・表示（AC-002-1） |
 | `TITLE` | 割り当て外キー入力 | `TITLE` | 難易度・状態を変更せず無視（AC-002-4） |
 | `TITLE` | ヘルプ表示操作（ボタン / `H` キー） | `TITLE_HELP` | 7種スキル・10種回避ポーズ一覧と操作説明（2.5秒キープ・Fast Sign Bonus）をモーダル表示（AC-003-1） |
@@ -389,7 +390,7 @@ class HoldState:
 | `TITLE` | ゲーム開始操作（ボタン / `Enter` キー） | `BATTLE`（または `BATTLE_CAMERA_ERROR`） | カメラ接続成功時は難易度に応じた戦闘を初期化し、難易度別通常戦闘 BGM（`BGM_Battle_{Easy,Normal,Hard}.mp3`）をループ再生（AC-002-2, AC-004-1, AC-004-4）。カメラ接続失敗時はエラー表示（AC-004-3） |
 | `BATTLE`（自分ターン） | 単体ターゲット切替（左右キー / 番号キー） | `BATTLE`（自分ターン） | 生存敵のみ切替対象（AC-005-2, AC-008-3） |
 | `BATTLE`（自分ターン） | 有効スキルポーズ 2.5 秒連続認識（MP 十分） | `BATTLE`（`PLAYER_ACTION_WAIT`：2.0 秒待機） | スキル実行・毒ダメージ反映・ウィンドウメッセージ表示。2.0 秒待機中はポーズ入力無効（AC-005-1, AC-005-2, AC-005-3） |
-| `BATTLE`（`PLAYER_ACTION_WAIT`） | 行動結果メッセージ表示から 2.0 秒経過 | `BATTLE`（敵ターン / 次 Wave）または `RESULT_WIN` / `RESULT_LOSE` | 全滅時は次 Wave 生成（MP +10 回復、Wave 3 ならボス BGM へ切替）または勝利（BGM 停止）、HP 0 なら敗北（BGM 停止）、残敵ありなら敵ターンへ（AC-005-2, AC-008-1, AC-009-1） |
+| `BATTLE`（`PLAYER_ACTION_WAIT`） | 行動結果メッセージ表示から 2.0 秒経過 | `BATTLE`（敵ターン / 次 Wave）または `RESULT_WIN` / `RESULT_LOSE` | 全滅時は次 Wave 生成（MP +10 回復、Wave 3 ならボス BGM へ切替）または勝利（戦闘 BGM 停止、BGM ON 時は `Victory.wav` ループ再生、OFF 時は停止）、HP 0 なら敗北（BGM 停止・`defeat.wav` SE 再生）、残敵ありなら敵ターンへ（AC-005-2, AC-008-1, AC-009-1） |
 | `BATTLE`（自分ターン） | MP 不足ポーズ 2.5 秒認識 / 回避専用ポーズ / 2.5 秒未満 / 手未検出 | `BATTLE`（自分ターン） | ターン消費せず待機継続（MP 不足時はダイアログ通知）（AC-005-3, AC-005-4, AC-005-5） |
 | `BATTLE`（敵ターン・攻撃宣言 `ENEMY_ATTACK_ANNOUNCE`） | 攻撃宣言メッセージ表示から 1.5 秒経過 | `BATTLE`（敵ターン・回避中 `ENEMY_DODGE`） | 1.5 秒待機中は見本ポーズ・タイマー非表示＆ポーズ入力無効。経過後に見本と 5.0 秒タイマー表示（大魔王 3 連撃は 1 撃目前のみ 1.5 秒待機）（AC-006-1） |
 | `BATTLE`（敵ターン・非攻撃宣言 `ENEMY_ACTION_WAIT`） | 非攻撃技宣言メッセージ表示から 1.0 秒経過 | `BATTLE`（次敵 / 自分ターン / 次 Wave）または `RESULT_WIN` / `RESULT_LOSE` | 1.0 秒待機後に SE・効果・毒ダメージを適用して遷移（待機中はポーズ入力無効）（AC-006-4） |
@@ -406,13 +407,14 @@ class HoldState:
 | `BATTLE` | カメラ切断・フレーム取得失敗 | `BATTLE_CAMERA_ERROR` | エラーメッセージ表示、進行および各タイマー一時停止・再接続/終了案内（AC-004-3） |
 | `BATTLE_CAMERA_ERROR` | カメラ再接続成功 | `BATTLE` | ポーズ継続計測をリセットして戦闘・タイマー再開 |
 | `BATTLE_CAMERA_ERROR` | タイトルへ戻る操作 | `TITLE` | タイトル画面へ復帰（BGM ON 時は `BGM_Title.mp3` ループ再生再開） |
-| `RESULT_WIN` / `RESULT_LOSE` | カメラポーズ認識・所定以外のキー入力 | `RESULT_WIN` / `RESULT_LOSE` | 勝敗確定後は BGM 停止状態を維持し戦闘行動を一切実行しない（AC-009-3） |
-| `RESULT_WIN` / `RESULT_LOSE` | 所定キー操作（`Enter` / タイトルへ戻るボタン） | `TITLE` | カメラ停止・状態初期化してタイトル画面へ戻る（BGM ON 時は `BGM_Title.mp3` ループ再生再開）（AC-008-2, AC-009-2） |
+| `RESULT_WIN` | カメラポーズ認識・所定以外のキー入力 | `RESULT_WIN` | 勝利確定後は BGM ON なら `Victory.wav` ループ再生（OFF なら停止）を維持し、戦闘行動を一切実行しない（AC-008-1, AC-009-3） |
+| `RESULT_LOSE` | カメラポーズ認識・所定以外のキー入力 | `RESULT_LOSE` | 敗北確定後は BGM 停止状態を維持し、戦闘行動を一切実行しない（AC-009-1, AC-009-3） |
+| `RESULT_WIN` / `RESULT_LOSE` | 所定キー操作（`Enter` / タイトルへ戻るボタン） | `TITLE` | カメラ停止・状態初期化してタイトル画面へ戻る（BGM ON 時は `BGM_Title.mp3` のループ再生へ切替／再開）（AC-008-2, AC-009-2） |
 
 ## 6. エラー処理の方針
 
 1. **起動時の必須アセット・データ欠損（AC-001-3）**:
-   - `BattleDataLoader.validate_required_assets()` および `HandPoseClassifier` 初期化で、画像（敵 17 種・ハンドサイン 10 種）・音声（SE `.wav` 9 種および BGM `.mp3` 7 種）・敵データ（`monsters.json`, `patterns.json`）・見本ベクトル（`pose_templates.json`）の存在と読込可否を起動時に検証する。
+   - `BattleDataLoader.validate_required_assets()` および `HandPoseClassifier` 初期化で、画像（敵 17 種・ハンドサイン 10 種）・音声（SE `.wav` 8 種および BGM 8 種［`.mp3` 7 種 + `Victory.wav`］）・敵データ（`monsters.json`, `patterns.json`）・見本ベクトル（`pose_templates.json`）の存在と読込可否を起動時に検証する。
    - 欠損や破損を検出した場合は `AssetLoadError` を捕捉し、コンソールおよびブラウザ上のエラー画面（`STARTUP_ERROR`）に具体的な欠損ファイル名と対処案内を表示して安全終了（またはゲーム開始不可で停止）する。
 2. **カメラ未接続・取得失敗（AC-004-3）**:
    - `CameraCapture.open()` / `read_frame()` の失敗は `CameraError` として捕捉し、アプリをクラッシュさせず `BATTLE_CAMERA_ERROR` 状態へ遷移する。
@@ -423,7 +425,7 @@ class HoldState:
 4. **無効なキーボード操作・誤操作防止（AC-002-4, AC-003-3, AC-009-3）**:
    - 現在の `ScreenState` で許可されていないコマンドは `GameSessionController.handle_command()` で安全に無視し、状態を変更しない。
 5. **OS 差異・ネットワーク／リソース解放（NFR-003）**:
-   - すべてのファイルパス（`data/bgm/*.mp3` 含む）は `pathlib.Path` で構築し、区切り文字の OS 依存を排除する。
+   - すべてのファイルパス（`data/bgm/*.mp3`・`data/bgm/Victory.wav`［大文字 `V`］含む）は `pathlib.Path` で構築し、大文字・小文字を区別する macOS ファイルシステムを含め OS 依存を排除する。
    - ブラウザ通信は `127.0.0.1`（ローカルループバック）のみバインドし、終了時は `try ... finally` でカメラおよびスレッドを必ず解放する。
 
 ## 7. テスト方針
@@ -435,8 +437,8 @@ class HoldState:
 |----------------|------------------|----------------|
 | `app/models.py` | ・`PlayerState.spd == 25`、`HoldState.required_seconds == 2.5`、`GamePhase`（`PLAYER_ACTION_WAIT`, `ENEMY_ATTACK_ANNOUNCE`, `ENEMY_ACTION_WAIT` 追加）、`ScreenState.TITLE_SETTINGS` 追加の列挙型・データクラス・`to_dict()` シリアライズ検証。 | REQ-001, REQ-005, REQ-006, REQ-008, REQ-009 |
 | `app/hand_recognizer.py` | ・`data/test_images/<pose_id>/` の静止画像（各ポーズ 10 枚 × 10 種 = 100 枚）を `classify_frame()` へ入力し、**全 10 ポーズそれぞれ 9/10 枚以上（90% 以上）**正解すること。<br>・手が写っていない画像・異常画像に対する `pose_id=None` / 例外処理。<br>・`PoseHoldTracker` に擬似タイムスタンプを注入し、2.5 秒連続で確定、2.4 秒で別ポーズや `None` になるとリセットされること。 | REQ-005, REQ-006, NFR-005 |
-| `app/battle_engine.py` | ・`BattleDataLoader` による正常読込（BGM 7 曲含む計 46 ファイル）および必須ファイル（BGM 含む）欠損時の `AssetLoadError`。<br>・`data/bgm/` 配下 7 つの `.mp3` ファイルの存在・MP3 ヘッダ／非空検証・`BattleDataLoader` 定義一致。<br>・`random.Random(seed)` 固定による難易度別パターン選出（デフォルト Normal、主人公 `SPD == 25` 含む）。<br>・7 種スキルのダメージ・命中境界値（一刀両断 `ACC=1.0`、正拳突き `ACC=0.75`）・クリティカル・MP 消費/不足・毒解除・ガードフォーム・力だめ・無効ポーズ拒否・行動後 `PLAYER_ACTION_WAIT` 経由の遷移。<br>・敵攻撃の 2 段階遷移（`ENEMY_ATTACK_ANNOUNCE` → `begin_enemy_dodge()` → `ENEMY_DODGE`）、大魔王 3 連撃の 1 撃目のみ宣言待機・2/3 撃目連続開始、回避成功（Fast Sign Bonus 発動・非発動・上限キャップ含む）/ 失敗。<br>・非攻撃技（守りがため・力だめ・歌・召喚・無の境地等）の 2 段階適用（宣言 → `resolve_enemy_non_attack_action()`）。<br>・HP 0 の敵の行動スキップとターゲット除外、ウェーブ間の状態引き継ぎ＆敵ターンなし遷移での MP +10 回復、最終ウェーブ勝利、敗北判定、勝敗後の行動拒否。 | REQ-001, REQ-002, REQ-005, REQ-006, REQ-008, REQ-009 |
-| `app/web_app.py` | ・モックカメラ／モック分類器を注入した `GameSessionController` の状態遷移テスト（タイトル→難易度→ヘルプ/タイトル設定開閉→戦闘→一時停止→カメラエラー→勝利/敗北→Enter でタイトル復帰）。<br>・`TITLE_SETTINGS` / `BATTLE_SETTINGS` での BGM ON/OFF 切替、画面・難易度・Wave（1〜2 vs 3）別 `current_bgm` 決定、勝敗時 BGM 停止（`None`）。<br>・2.5 秒保持確定・2.4 秒リセット、連続一致回避での `fast_dodge=True` 適用と 0 秒一致での `fast_dodge=False` 非適用。<br>・2.0 秒 / 1.5 秒 / 1.0 秒の各遷移待機ディレイ、待機中のポーズ入力無視・モーダル／カメラエラー時の一時停止、大魔王 3 連撃の 1 撃目のみ 1.5 秒待機。<br>・`ThreadingHTTPServer` に対する `GET /api/state`・`POST /api/command`・`GET /assets/bgm/...`（`Content-Type: audio/mpeg`）配信、および UI マークアップ・JS 検証（専用ダイアログ領域配置・折りたたみトグル `btn-toggle-dialog` 廃止・2.5 秒表記・Fast Sign Bonus 記載・タイトル設定ボタン・BGM 再生制御）。 | REQ-001〜REQ-006, REQ-008, REQ-009 |
+| `app/battle_engine.py` | ・`BattleDataLoader` による正常読込（SE 8 種・BGM 8 曲含む計 46 ファイル）および必須ファイル（SE・BGM `Victory.wav` 含む）欠損時の `AssetLoadError`。<br>・`data/se/` 配下 8 つの `.wav` ファイル（`victory.wav` 除外）および `data/bgm/` 配下 8 ファイル（`.mp3` 7 曲の MP3 ヘッダ検証・`Victory.wav` の WAV 検証）の存在・形式・`BattleDataLoader` 定義一致。<br>・`random.Random(seed)` 固定による難易度別パターン選出（デフォルト Normal、主人公 `SPD == 25` 含む）。<br>・7 種スキルのダメージ・命中境界値（一刀両断 `ACC=1.0`、正拳突き `ACC=0.75`）・クリティカル・MP 消費/不足・毒解除・ガードフォーム・力だめ・無効ポーズ拒否・行動後 `PLAYER_ACTION_WAIT` 経由の遷移。<br>・敵攻撃の 2 段階遷移（`ENEMY_ATTACK_ANNOUNCE` → `begin_enemy_dodge()` → `ENEMY_DODGE`）、大魔王 3 連撃の 1 撃目のみ宣言待機・2/3 撃目連続開始、回避成功（Fast Sign Bonus 発動・非発動・上限キャップ含む）/ 失敗。<br>・非攻撃技（守りがため・力だめ・歌・召喚・無の境地等）の 2 段階適用（宣言 → `resolve_enemy_non_attack_action()`）。<br>・HP 0 の敵の行動スキップとターゲット除外、ウェーブ間の状態引き継ぎ＆敵ターンなし遷移での MP +10 回復、最終ウェーブ勝利（`sound_events` に `"victory"` 不含）、敗北判定（`"defeat"` 含む）、勝敗後の行動拒否。 | REQ-001, REQ-002, REQ-005, REQ-006, REQ-008, REQ-009 |
+| `app/web_app.py` | ・モックカメラ／モック分類器を注入した `GameSessionController` の状態遷移テスト（タイトル→難易度→ヘルプ/タイトル設定開閉→戦闘→一時停止→カメラエラー→勝利/敗北→Enter でタイトル復帰）。<br>・`TITLE_SETTINGS` / `BATTLE_SETTINGS` での BGM ON/OFF 切替、画面・難易度・Wave（1〜2 vs 3）別 `current_bgm` 決定、`RESULT_WIN` で `bgm_enabled == True` 時に `current_bgm == "Victory.wav"`・`bgm_enabled == False` 時に `None`、`RESULT_LOSE` は `None`。<br>・2.5 秒保持確定・2.4 秒リセット、連続一致回避での `fast_dodge=True` 適用と 0 秒一致での `fast_dodge=False` 非適用。<br>・2.0 秒 / 1.5 秒 / 1.0 秒の各遷移待機ディレイ、待機中のポーズ入力無視・モーダル／カメラエラー時の一時停止、大魔王 3 連撃の 1 撃目のみ 1.5 秒待機。<br>・`ThreadingHTTPServer` に対する `GET /api/state`・`POST /api/command`・`GET /assets/bgm/*.mp3`（`Content-Type: audio/mpeg`）・`GET /assets/bgm/Victory.wav`（`Content-Type: audio/wav`、Range リクエスト `206` / `Accept-Ranges: bytes` 含む）配信、および UI マークアップ・JS 検証（専用ダイアログ領域配置・折りたたみトグル `btn-toggle-dialog` 廃止・2.5 秒表記・Fast Sign Bonus 記載・タイトル設定ボタン・BGM 再生制御）。 | REQ-001〜REQ-006, REQ-008, REQ-009 |
 | 静的検査（NFR） | ・`app/` 配下の `import` 文を AST 解析し、許可ライブラリ（`cv2`, `numpy`, `PyQt5`, `mediapipe`）および Python 標準ライブラリ・自プロジェクトモジュール以外が含まれないことを検証。 | NFR-001, NFR-002 |
 
 ### 7.2 テスト画像の置き場所と正解の決め方（NFR-005）
@@ -449,25 +451,25 @@ class HoldState:
 - 戦闘中にカメラを抜く／権限オフにした際、エラー表示＋進行・タイマー一時停止となること（AC-004-3）。
 - 自分ターン・相手ターンともに **2.5 秒連続保持** で認識確定し、制限時間 0 になる前の回避成功時に Fast Sign Bonus（HP+1 / MP+2）が発動すること。
 - 主人公行動後の 2.0 秒待機、回避必要な敵攻撃の 1.5 秒待機（待機中は見本・タイマー非表示）、回避不要な敵行動の 1.0 秒待機、およびヘルプ／設定／カメラエラー時の一時停止が意図通り動作すること。
-- 各スキル実行・回避成功・被ダメージ・勝敗時に HTML5 Audio で SE が再生され、タイトル画面・通常戦闘（Wave 1, 2）・ボス戦（Wave 3）の難易度別 BGM がループ再生・切替され、勝敗確定時に停止し、タイトル復帰時に再開すること。また、タイトル・戦闘の設定モーダルから BGM ON/OFF および SE ミュートを切り替えられること。
-- Easy / Normal / Hard の各難易度でタイトル→戦闘（複数ウェーブ）→勝利／敗北→Enter でタイトル復帰まで通しプレイできること、および BGM を含む必須アセット欠損時に起動エラー画面が表示されること。
+- 各スキル実行・回避成功・被ダメージ・敗北時に HTML5 Audio で SE が再生され、タイトル画面・通常戦闘（Wave 1, 2）・ボス戦（Wave 3）の難易度別 BGM がループ再生・切替されること。勝利確定時は戦闘 BGM から `Victory.wav` のループ再生へ切り替わり（BGM OFF 時は停止）、敗北確定時は BGM が停止（`defeat.wav` SE 再生）し、`Enter` でのタイトル復帰時に `BGM_Title.mp3` へ切り替わること。また、タイトル・戦闘の設定モーダルから BGM ON/OFF および SE ミュートを切り替えられること。
+- Easy / Normal / Hard の各難易度でタイトル→戦闘（複数ウェーブ）→勝利／敗北→Enter でタイトル復帰まで通しプレイできること、および `data/bgm/Victory.wav` を含む必須アセット欠損時に起動エラー画面が表示されること。
 
 ## 8. 要求との対応表
 
 | REQ / NFR | DES | 備考 |
 |-----------|-----|------|
-| REQ-001 | DES-001, DES-003, DES-005, DES-009, DES-010 | タイトル画面表示、4選択肢（開始/難易度/ヘルプ/設定）提示、タイトル BGM ループ再生、起動時アセット（BGM 7曲含む）・見本データ欠損エラー処理 |
+| REQ-001 | DES-001, DES-003, DES-005, DES-009, DES-010 | タイトル画面表示、4選択肢（開始/難易度/ヘルプ/設定）提示、タイトル BGM ループ再生、起動時アセット（SE 8種・BGM 8曲含む）・見本データ欠損エラー処理 |
 | REQ-002 | DES-001, DES-005, DES-006, DES-009, DES-010 | 難易度3段階（デフォルトNormal）選択・表示、難易度別敵パターン選出および難易度別戦闘/ボス BGM 対応、無効キー無視 |
 | REQ-003 | DES-009, DES-010 | タイトル／戦闘画面でのヘルプモーダル表示（2.5秒キープ・Fast Sign Bonus 説明含む）、閉じる復帰、表示中の誤実行防止・タイマー一時停止 |
-| REQ-004 | DES-001, DES-002, DES-003, DES-006, DES-009, DES-010 | 6分割戦闘画面表示（HP/MP 直上に常時表示・スクロール可能な専用ダイアログ領域配置）、MJPEGリアルタイムカメラ映像＋認識結果アイコン更新、タイトル/戦闘設定での BGM ON/OFF 切替、通常戦闘 BGM ループ再生、カメラエラー一時停止 |
+| REQ-004 | DES-001, DES-002, DES-003, DES-006, DES-009, DES-010 | 6分割戦闘画面表示（HP/MP 直上に常時表示・スクロール可能な専用ダイアログ領域配置）、MJPEGリアルタイムカメラ映像＋認識結果アイコン更新、タイトル/戦闘設定での BGM ON/OFF 切替（勝利画面 `Victory.wav` 含む）、通常戦闘 BGM ループ再生、カメラエラー一時停止 |
 | REQ-005 | DES-001, DES-003, DES-004, DES-006, DES-007, DES-009, DES-010 | 7種スキル 2.5 秒連続認識、主人公 SPD=25・一刀両断 ACC=1.0・正拳突き ACC=0.75、ターゲット切替、行動結果表示後 2.0 秒待機遷移、SE・ログ・状態更新、MP不足・未検出・回避専用ポーズ・待機中の異常系処理 |
 | REQ-006 | DES-001, DES-003, DES-004, DES-008, DES-009, DES-010 | 敵攻撃宣言後 1.5 秒待機（大魔王 3 連撃は 1 撃目前のみ）→ 10 種見本ポーズ表示＆5 秒カウントダウン、2.5 秒連続一致（Fast Sign Bonus: HP+1/MP+2）／0 秒一致での回避成功判定、失敗時ダメージ・状態変化、非攻撃技の宣言後 1.0 秒待機→SE・効果適用 |
 | REQ-007 | （対象外） | 要求仕様書 v1.0（Q-009）にてスコープ外（Won't・実装見送り）のため設計対象外 |
-| REQ-008 | DES-001, DES-006, DES-007, DES-008, DES-009, DES-010 | 複数ウェーブ連戦進行（2.0 秒待機遷移・敵ターンなし遷移でも MP+10 回復・Wave 3 ボス BGM 切替）、状態引き継ぎ、HP0敵の行動・ターゲット除外、全滅時勝利判定（BGM 停止）と Enter でのタイトル復帰（タイトル BGM 再開） |
-| REQ-009 | DES-001, DES-007, DES-008, DES-009, DES-010 | 自分HP0による敗北判定（2.0 秒待機整合・BGM 停止）・敗北表示、Enterでのタイトル復帰（タイトル BGM 再開）、待機中・勝敗確定後のポーズ入力無効化 |
+| REQ-008 | DES-001, DES-006, DES-007, DES-008, DES-009, DES-010 | 複数ウェーブ連戦進行（2.0 秒待機遷移・敵ターンなし遷移でも MP+10 回復・Wave 3 ボス BGM 切替）、状態引き継ぎ、HP0敵の行動・ターゲット除外、全滅時勝利判定（戦闘 BGM 停止・BGM ON 時は `Victory.wav` ループ再生、勝利 SE なし）と Enter でのタイトル復帰（`BGM_Title.mp3` 切替） |
+| REQ-009 | DES-001, DES-007, DES-008, DES-009, DES-010 | 自分HP0による敗北判定（2.0 秒待機整合・BGM 停止・`defeat.wav` SE 再生）・敗北表示、Enterでのタイトル復帰（タイトル BGM 再開）、待機中・勝敗確定後のポーズ入力無効化 |
 | NFR-001 | DES-001, DES-010 | Python 3.10 以上の型注釈・標準機能で設計 |
 | NFR-002 | DES-001, DES-002, DES-003, DES-010 | OpenCV, NumPy, MediaPipe と Python 標準ライブラリのみで完結（Webサーバも標準ライブラリ `http.server` を使用） |
-| NFR-003 | DES-002, DES-005, DES-009, DES-010 | `pathlib.Path`（`data/bgm/*.mp3` 含む）、OS非依存カメラフォールバック、ローカルブラウザ起動・HTML5 Audio 再生による Windows / macOS 両対応 |
+| NFR-003 | DES-002, DES-005, DES-009, DES-010 | `pathlib.Path`（`data/bgm/*.mp3`, `data/bgm/Victory.wav`［大文字 `V`］含む）、OS非依存カメラフォールバック、ローカルブラウザ起動・HTML5 Audio 再生による Windows / macOS 両対応 |
 | NFR-004 | DES-002, DES-003, DES-009, DES-010 | バックグラウンド `threading.Thread` による非同期カメラ・推論ループと MJPEG / 非同期 JSON 状態配信で GUI フリーズを防止 |
 | NFR-005 | DES-003 | 静止画とカメラで同一の `HandPoseClassifier.classify_frame()` を用い、`data/test_images/`（各10枚）で 90% 以上を自動検証 |
 
@@ -481,8 +483,9 @@ class HoldState:
 | リアルタイム実行とスレッド境界 | `web_app.py` 側のバックグラウンド `threading.Thread` でカメラ・分類を非同期実行し、`hand_recognizer.py` は同期 API に保つ | `hand_recognizer.py` 内にスレッドを隠蔽、または同期リクエストごとに推論 | 認識モジュールをスレッド・UI 非依存に保つことで単体テストを単純化しつつ、GUI フリーズ防止と 10fps 以上（NFR-004）を両立できるため。 |
 | 状態・タイマーの主導権 | Python サーバ主導（Single Source of Truth）。ブラウザは描画・SE/BGM・操作送信に徹する | 5 秒回避タイマーや遷移待機タイマーをブラウザ（JS）側で管理 | ブラウザ描画負荷やタブ状態によるタイマーずれを防ぎ、2.5 秒継続判定・5 秒回避判定・2.0s/1.5s/1.0s 遷移待機・戦闘遷移を Python 側単体で自動テスト可能にするため。 |
 | 敵データ・出現パターン管理 | 既存 `monsters.json` 読込＋`patterns.json` 新設、複雑な技効果は `battle_engine.py` 側で実装 | `monsters.json` の全面スキーマ拡張、または全データハードコード | 既存の敵マスタ資産を活かしつつ、大魔王の 3 連撃や魔族召喚など複雑な固有技を過度に複雑な DSL にせず堅牢に実装できるため。 |
-| 戦闘中ヘルプ・設定と素材欠損処理 | ヘルプ／設定はモーダル表示＋ポーズ入力無効＆各種タイマー一時停止、SE・BGM は HTML5 Audio、必須素材（BGM 7曲含む）欠損時は起動時エラー安全停止 | タイマーを止めないサイドパネル表示、SE/BGM 欠損時の無音フォールバック | AC-003-3（誤操作防止）と AC-001-3（起動時素材欠損のエラー通知・安全終了）を厳密に満たし、かつ仕様にない設定機能の肥大化を防ぐため。 |
+| 戦闘中ヘルプ・設定と素材欠損処理 | ヘルプ／設定はモーダル表示＋ポーズ入力無効＆各種タイマー一時停止、SE・BGM は HTML5 Audio、必須素材（SE 8種・BGM 8曲含む）欠損時は起動時エラー安全停止 | タイマーを止めないサイドパネル表示、SE/BGM 欠損時の無音フォールバック | AC-003-3（誤操作防止）と AC-001-3（起動時素材欠損のエラー通知・安全終了）を厳密に満たし、かつ仕様にない設定機能の肥大化を防ぐため。 |
 | CR-002 遷移待機・2 段階非攻撃技の状態設計 | `GamePhase` に `PLAYER_ACTION_WAIT` / `ENEMY_ATTACK_ANNOUNCE` / `ENEMY_ACTION_WAIT` を追加し、`BattleEngine` 側で宣言と適用を分離、`GameSessionController` で 2.0s / 1.5s / 1.0s タイマーと一時停止を管理 | ブラウザ側 `setTimeout` で表示のみ遅延させる方式 | 待機中のポーズ誤入力防止・モーダル開閉時の一時停止・1.5 秒間の見本／タイマー非表示・1.0 秒後の非攻撃技 SE／効果反映をサーバ主導で決定論的に単体テストできるため。 |
+| CR-006 勝利音 `Victory.wav` の BGM 化と配信方式 | `data/se/victory.wav` を廃止し `data/bgm/Victory.wav` として BGM 枠へ統合、`BattleEngine` の `sound_events` から `"victory"` を除外、`GameSessionController` が `RESULT_WIN` 時に `"Victory.wav"` を返し、`BattleWebServer` で `audio/wav` も Range 配信対応とする | 勝利 SE と勝利 BGM を併用、または `.mp3` 変換を強制 | 勝利時の音声を他 BGM と同じループ・BGM ON/OFF 制御へ一本化して重複再生・設定不整合を防ぎ、既存 WAV 音源のまま Range リクエスト対応でブラウザ互換性を確保するため。 |
 
 ## 10. 変更履歴
 
@@ -493,3 +496,4 @@ class HoldState:
 | v0.3 | 2026-12-01 | アプリケーション名「Victory Sign」を反映（requirements.md v1.1 に対応） |
 | v0.4 | 2026-12-10 | requirements.md v1.5 との整合確認（ポーズ継続時間 3.0 秒・回避制限時間 5.0 秒・コマンド一覧にクリック攻撃/回避を含めない設計を維持） |
 | v0.5 | 2026-12-11 | requirements.md v1.6 および CR-001〜CR-005 を反映（DES-001 の `PlayerState.spd=25` / `HoldState.required_seconds=2.5` / `GamePhase` 待機フェーズ追加 / `ScreenState.TITLE_SETTINGS` 追加、DES-004 の 2.5 秒保持、DES-005 の BGM 7 曲 `.mp3` 必須検証、DES-006〜008 のバランス調整・Fast Sign Bonus・2 段階遷移、DES-009〜010 の遷移タイマー制御・BGM 制御と配信・専用ダイアログ領域配置） |
+| v0.6 | 2026-12-13 | requirements.md v1.7 および CR-006 を反映（`Victory.wav` を SE から BGM へ移行：DES-005 の `REQUIRED_SE_FILES` 8 種 / `REQUIRED_BGM_FILES` 8 種、DES-007/008 の最終ウェーブ勝利時 `sound_events` から `"victory"` 除外、DES-009 の `RESULT_WIN` 時 `current_bgm == "Victory.wav"` 返却、DES-010 の `GET /assets/bgm/Victory.wav` `audio/wav` Range 配信対応、状態遷移・エラー処理・テスト方針・要求対応表・設計判断を更新） |
