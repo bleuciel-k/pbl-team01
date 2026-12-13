@@ -44,9 +44,10 @@
         <div class="title-actions">
           <button id="btn-start-game" type="button" class="btn primary-btn">ゲーム開始</button>
           <button id="btn-title-help" type="button" class="btn secondary-btn">操作方法の確認</button>
+          <button id="btn-title-settings" type="button" class="btn secondary-btn">設定</button>
         </div>
 
-        <p class="hint">キーボード: ←/→ 難易度変更 / Enter ゲーム開始 / H 操作方法</p>
+        <p class="hint">キーボード: ←/→ 難易度変更 / Enter ゲーム開始 / H 操作方法 / Esc 設定</p>
       </div>
     </div>
   </section>
@@ -60,8 +61,8 @@
         <div class="parchment-card">
           <img id="target-pose-img" class="pose-img hidden" alt="手の見本ポーズ">
           <div id="target-pose-placeholder" class="pose-placeholder">
-            <span>自分のターン</span>
-            <small>下のスキルポーズを3秒キープ</small>
+            <span id="target-pose-placeholder-title">自分のターン</span>
+            <small id="target-pose-placeholder-sub">下のスキルポーズを2.5秒キープ</small>
           </div>
         </div>
         <div id="target-pose-label" class="pose-label">待機中</div>
@@ -80,10 +81,10 @@
           </div>
         </div>
         <div id="recognized-pose-label" class="pose-label">なし</div>
-        <div class="hold-meter" aria-label="3秒キープ進捗">
+        <div class="hold-meter" aria-label="2.5秒キープ進捗">
           <div id="hold-progress-bar" class="hold-bar"></div>
         </div>
-        <div id="hold-progress-text" class="hold-text">0.0s / 3.0s</div>
+        <div id="hold-progress-text" class="hold-text">0.0s / 2.5s</div>
       </div>
     </section>
 
@@ -137,10 +138,9 @@
       <div class="target-hint">単体攻撃ターゲット切替: ←/→ キー または 1〜9 キー / 敵カードをクリック</div>
     </section>
 
-    <!-- Region 5 (Floating Chat Announcements + Expandable History): ダイアログ -->
-    <section id="region-dialog" class="panel panel-dialog dialog-empty">
+    <!-- Region 5 (Dedicated Always-Visible Scrollable Log Area above Player Status): ダイアログ -->
+    <section id="region-dialog" class="panel panel-dialog">
       <div class="panel-header">ダイアログ</div>
-      <button id="btn-toggle-dialog" type="button" class="dialog-toggle-btn" aria-expanded="false" title="メッセージ履歴を開く／閉じる">▲</button>
       <div id="battle-logs" class="battle-logs" aria-live="polite"></div>
     </section>
 
@@ -187,7 +187,8 @@
       </div>
       <div class="help-body">
         <p class="help-desc">
-          自分のターンはスキルポーズを <b>3秒連続</b> で保つと発動します。相手ターンは制限時間 <b>5秒</b> 以内に見本ポーズを <b>3秒連続</b> または 0秒時点で一致させると回避成功です。
+          自分のターンはスキルポーズを <b>2.5秒連続</b> で保つと発動します。相手ターンは制限時間 <b>5秒</b> 以内に見本ポーズを <b>2.5秒連続</b> または 0秒時点で一致させると回避成功です。<br>
+          <b>Fast Sign Bonus</b>: 制限時間が 0 秒になる前に 2.5秒連続一致で回避成功すると、HP +1（上限 30）・MP +2（上限 100）が回復します（0秒時点一致時は対象外）。
         </p>
         <div id="help-pose-grid" class="help-pose-grid"></div>
       </div>
@@ -202,6 +203,7 @@
         <button id="btn-close-settings" type="button" class="btn small-btn">戻る (Esc)</button>
       </div>
       <div class="settings-body">
+        <button id="btn-toggle-bgm" type="button" class="btn secondary-btn">BGM: ON</button>
         <button id="btn-toggle-mute" type="button" class="btn secondary-btn">効果音: ON</button>
         <button id="btn-settings-camera" type="button" class="btn secondary-btn">カメラ切替 (#0)</button>
         <button id="btn-settings-resume" type="button" class="btn primary-btn">戦闘に戻る</button>

@@ -1,4 +1,4 @@
-"""Tests for app.web_app (T-012, T-013, T-014, T-015, T-024 / DES-009, DES-010).
+"""Tests for app.web_app (T-012, T-013, T-014, T-015, T-024, T-025 / DES-009, DES-010).
 
 Covers REQ-001 through REQ-006, REQ-008, REQ-009, NFR-001 through NFR-004.
 """
@@ -1412,6 +1412,7 @@ class TestBrowserUIT015(unittest.TestCase):
             self.assertIn(marker, html)
         self.assertNotIn('<button id="dodge-inline-card"', html)
         self.assertNotIn('<button type="button" class="skill-chip"', html)
+        self.assertNotIn('id="btn-toggle-dialog"', html)
 
     def test_REQ_001_to_REQ_009_ui_js_contains_api_endpoints_se_and_keyboard_bindings(self) -> None:
         """REQ-001..REQ-009: app.js wires /api/state, /api/command, /video_feed, /assets/se/, and keyboard controls."""
@@ -1429,6 +1430,176 @@ class TestBrowserUIT015(unittest.TestCase):
         ):
             self.assertIn(marker, js)
         self.assertNotIn("trigger_pose", js)
+
+
+class TestBattleWebServerAndUIT025(unittest.TestCase):
+    """T-025: BGM HTTP delivery and browser UI updates for CR-001..CR-005 (DES-010)."""
+
+    def _start_test_server(
+        self, ctrl: GameSessionController
+    ) -> tuple[Any, threading.Thread, str]:
+        server = create_server(ctrl, host="127.0.0.1", port=0)
+        port = server.server_address[1]
+        thread = threading.Thread(
+            target=server.serve_forever,
+            kwargs={"poll_interval": 0.05},
+            daemon=True,
+        )
+        thread.start()
+        return server, thread, f"http://127.0.0.1:{port}"
+
+    def test_REQ_001_REQ_002_REQ_004_NFR_003_assets_serves_bgm_mp3_with_audio_mpeg(self) -> None:
+        """REQ-001, REQ-002, REQ-004, NFR-003: GET /assets/bgm/*.mp3 returns audio/mpeg with range support and traversal protection (CR-004)."""
+        ctrl, _, _, _, _ = _make_controller()
+        ctrl.startup()
+        server, thread, base_url = self._start_test_server(ctrl)
+        port = server.server_address[1]
+        bgm_files = (
+            "BGM_Title.mp3",
+            "BGM_Battle_Easy.mp3",
+            "BGM_Battle_Normal.mp3",
+            "BGM_Battle_Hard.mp3",
+            "BGM_Boss_Easy.mp3",
+            "BGM_Boss_Normal.mp3",
+            "BGM_Boss_Hard.mp3",
+        )
+        try:
+            for filename in bgm_files:
+                with self.subTest(bgm=filename):
+                    req = urllib.request.Request(
+                        f"{base_url}/assets/bgm/{filename}",
+                        headers={"Range": "bytes=0-3"},
+                    )
+                    with urllib.request.urlopen(req, timeout=3.0) as resp:
+                        self.assertEqual(resp.status, 206)
+                        self.assertEqual(resp.headers.get("Content-Type"), "audio/mpeg")
+                        self.assertEqual(resp.headers.get("Accept-Ranges"), "bytes")
+                        self.assertEqual(len(resp.read()), 4)
+
+            with urllib.request.urlopen(
+                f"{base_url}/assets/bgm/BGM_Title.mp3", timeout=5.0
+            ) as resp:
+                self.assertEqual(resp.status, 200)
+                self.assertEqual(resp.headers.get("Content-Type"), "audio/mpeg")
+                self.assertEqual(resp.headers.get("Accept-Ranges"), "bytes")
+                self.assertGreater(len(resp.read(64)), 0)
+
+            conn = http.client.HTTPConnection("127.0.0.1", port, timeout=3.0)
+            try:
+                conn.request("GET", "/assets/bgm/../../AGENTS.md")
+                resp = conn.getresponse()
+                resp.read()
+                self.assertIn(resp.status, (403, 404))
+            finally:
+                conn.close()
+        finally:
+            server.shutdown()
+            server.server_close()
+            thread.join(timeout=2.0)
+
+    def test_REQ_004_ui_dedicated_dialog_region_above_player_status_without_toggle(self) -> None:
+        """REQ-004: region-dialog removes btn-toggle-dialog and sits directly above region-player-status as always-visible scrollable area (AC-004-1, CR-005)."""
+        static_dir = REPO_ROOT / "app" / "static"
+        html = (static_dir / "index.html").read_text(encoding="utf-8")
+        css = (static_dir / "style.css").read_text(encoding="utf-8")
+        js = (static_dir / "app.js").read_text(encoding="utf-8")
+
+        self.assertNotIn("btn-toggle-dialog", html)
+        self.assertNotIn("dialog-empty", html)
+        dialog_pos = html.find('id="region-dialog"')
+        player_pos = html.find('id="region-player-status"')
+        self.assertGreater(dialog_pos, 0)
+        self.assertGreater(player_pos, dialog_pos)
+
+        self.assertIn('"camera dialog"', css)
+        self.assertIn('"camera player"', css)
+        self.assertLess(css.find('"camera dialog"'), css.find('"camera player"'))
+        self.assertIn("grid-area: dialog;", css)
+        self.assertNotIn(".dialog-toggle-btn", css)
+        self.assertNotIn(".dialog-expanded", css)
+        logs_block_start = css.find(".battle-logs {")
+        self.assertGreater(logs_block_start, 0)
+        logs_block_end = css.find("}", logs_block_start)
+        logs_block = css[logs_block_start:logs_block_end]
+        self.assertIn("overflow-y: auto;", logs_block)
+
+        self.assertNotIn("btn-toggle-dialog", js)
+        self.assertNotIn("dialogExpanded", js)
+
+    def test_REQ_001_REQ_004_ui_title_settings_button_and_bgm_toggle_controls(self) -> None:
+        """REQ-001, REQ-004: Title screen has settings button, shared settings modal has BGM ON/OFF and SE mute, and Esc toggles title settings (AC-001-2, AC-004-4, CR-004)."""
+        static_dir = REPO_ROOT / "app" / "static"
+        html = (static_dir / "index.html").read_text(encoding="utf-8")
+        js = (static_dir / "app.js").read_text(encoding="utf-8")
+
+        title_start = html.find('id="screen-title"')
+        title_end = html.find("</section>", title_start)
+        title_html = html[title_start:title_end]
+        self.assertIn('id="btn-title-settings"', title_html)
+        self.assertIn("設定", title_html)
+
+        settings_start = html.find('id="modal-settings"')
+        settings_end = html.find("<!-- Camera Error Overlay -->", settings_start)
+        settings_html = html[settings_start:settings_end]
+        self.assertIn('id="btn-toggle-bgm"', settings_html)
+        self.assertIn('id="btn-toggle-mute"', settings_html)
+        self.assertIn("BGM", settings_html)
+
+        for marker in (
+            "btn-title-settings",
+            "btn-toggle-bgm",
+            "toggle_bgm",
+            "title_settings",
+        ):
+            self.assertIn(marker, js)
+
+    def test_REQ_001_REQ_002_REQ_004_REQ_008_REQ_009_ui_js_bgm_loop_switch_stop_and_autoplay_retry(self) -> None:
+        """REQ-001, REQ-002, REQ-004, REQ-008, REQ-009: app.js manages HTML5 Audio looping BGM, switching, stopping on null, and retrying on autoplay block (CR-004)."""
+        js = (REPO_ROOT / "app" / "static" / "app.js").read_text(encoding="utf-8")
+        for marker in (
+            "/assets/bgm/",
+            "current_bgm",
+            "bgm_enabled",
+            ".loop = true",
+            ".pause()",
+            "pendingBgmRetry",
+        ):
+            self.assertIn(marker, js)
+
+    def test_REQ_003_REQ_005_REQ_006_ui_2_5s_hold_labels_and_fast_sign_bonus_help(self) -> None:
+        """REQ-003, REQ-005, REQ-006: UI shows 2.5s hold labels and help modal explains Fast Sign Bonus (AC-003-1, CR-001, CR-003)."""
+        static_dir = REPO_ROOT / "app" / "static"
+        html = (static_dir / "index.html").read_text(encoding="utf-8")
+        js = (static_dir / "app.js").read_text(encoding="utf-8")
+
+        for marker in (
+            "2.5秒キープ",
+            "0.0s / 2.5s",
+            "2.5秒連続",
+            "Fast Sign Bonus",
+            "HP +1",
+            "MP +2",
+        ):
+            self.assertIn(marker, html)
+        for stale in ("3秒キープ", "0.0s / 3.0s", "3秒連続"):
+            self.assertNotIn(stale, html)
+
+        self.assertIn("state.hold_required || 2.5", js)
+        self.assertNotIn("state.hold_required || 3.0", js)
+
+    def test_REQ_005_REQ_006_ui_js_wait_phases_hide_target_and_timer_during_announce(self) -> None:
+        """REQ-005, REQ-006: app.js defines wait phase labels and hides target pose and dodge timer during enemy_attack_announce (AC-006-1, AC-006-4, CR-002)."""
+        js = (REPO_ROOT / "app" / "static" / "app.js").read_text(encoding="utf-8")
+        for marker in (
+            "player_action_wait",
+            "enemy_attack_announce",
+            "enemy_action_wait",
+        ):
+            self.assertIn(marker, js)
+        self.assertIn('battle.phase === "enemy_dodge"', js)
+        self.assertNotIn(
+            "const targetPose = dodgePrompt ? dodgePrompt.target_pose : null;", js
+        )
 
 
 if __name__ == "__main__":
