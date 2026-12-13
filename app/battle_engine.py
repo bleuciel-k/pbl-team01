@@ -33,7 +33,6 @@ REQUIRED_SE_FILES: tuple[str, ...] = (
     "buff.wav",
     "dodge_success.wav",
     "damage.wav",
-    "victory.wav",
     "defeat.wav",
     "select.wav",
 )
@@ -46,6 +45,7 @@ REQUIRED_BGM_FILES: tuple[str, ...] = (
     "BGM_Boss_Easy.mp3",
     "BGM_Boss_Normal.mp3",
     "BGM_Boss_Hard.mp3",
+    "Victory.wav",
 )
 
 EXPECTED_WAVES_PER_PATTERN = 3
@@ -76,6 +76,7 @@ def _is_number(value: Any) -> bool:
 class BattleDataLoader:
     """Loads enemy/pattern data and validates required game assets (DES-005)."""
 
+    REQUIRED_SE_FILES: tuple[str, ...] = REQUIRED_SE_FILES
     REQUIRED_BGM_FILES: tuple[str, ...] = REQUIRED_BGM_FILES
 
     def __init__(self, data_dir: Path) -> None:
@@ -280,7 +281,7 @@ class BattleDataLoader:
             asset_paths.append(self._enemy_assets_dir / monster["image"])
         for pose in PoseId:
             asset_paths.append(self.data_dir / "hand_sign" / f"hand_{pose.value}.jpg")
-        for se_name in REQUIRED_SE_FILES:
+        for se_name in self.REQUIRED_SE_FILES:
             asset_paths.append(self.data_dir / "se" / se_name)
         for bgm_name in self.REQUIRED_BGM_FILES:
             asset_paths.append(self.data_dir / "bgm" / bgm_name)
@@ -931,7 +932,7 @@ class BattleEngine:
             action_logs.append("主人公は倒れてしまった……敗北。")
             sound_events.append("defeat")
         elif not self._alive_enemy_indices():
-            self._advance_wave_or_win(action_logs, sound_events)
+            self._advance_wave_or_win(action_logs)
         else:
             self._phase = GamePhase.ENEMY_TURN_PREPARE
             self._dodge_prompt = None
@@ -1042,7 +1043,6 @@ class BattleEngine:
     def _advance_wave_or_win(
         self,
         logs: list[str],
-        sound_events: list[str],
     ) -> None:
         self._dodge_prompt = None
         self._enemy_turn_queue = None
@@ -1064,7 +1064,6 @@ class BattleEngine:
         else:
             self._phase = GamePhase.WIN
             logs.append("すべての敵を倒した！ 勝利！")
-            sound_events.append("victory")
 
     def _apply_enemy_poison_damage(
         self,
@@ -1113,7 +1112,7 @@ class BattleEngine:
         self._dodge_prompt = None
 
         if not self._alive_enemy_indices():
-            self._advance_wave_or_win(logs, sound_events)
+            self._advance_wave_or_win(logs)
         else:
             self._sync_target_to_alive()
             self._player.mp = min(

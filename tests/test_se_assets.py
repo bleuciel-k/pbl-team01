@@ -1,4 +1,4 @@
-"""Tests for sound effect WAV assets under data/se/ (T-011 / DES-005, DES-010).
+"""Tests for sound effect WAV assets under data/se/ (T-011, T-026 / CR-006 / DES-005, DES-010).
 
 Covers REQ-001, REQ-005, REQ-006, REQ-008, REQ-009, NFR-003.
 """
@@ -10,7 +10,10 @@ import unittest
 import wave
 from pathlib import Path
 
-from app.battle_engine import REQUIRED_SE_FILES as ENGINE_REQUIRED_SE_FILES
+from app.battle_engine import (
+    REQUIRED_SE_FILES as ENGINE_REQUIRED_SE_FILES,
+    BattleDataLoader,
+)
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 SE_DIR = REPO_ROOT / "data" / "se"
@@ -22,7 +25,6 @@ EXPECTED_SE_FILES: tuple[str, ...] = (
     "buff.wav",
     "dodge_success.wav",
     "damage.wav",
-    "victory.wav",
     "defeat.wav",
     "select.wav",
 )
@@ -87,11 +89,15 @@ def validate_wav_file(path: Path) -> wave._wave_params:
 
 
 class TestSeAssets(unittest.TestCase):
-    """Verify placement and WAV validity of all required SE assets (T-011 / DES-005, DES-010)."""
+    """Verify placement and WAV validity of all required SE assets (T-011, T-026 / DES-005, DES-010)."""
 
     def test_REQ_001_NFR_003_se_directory_and_required_files_exist(self) -> None:
-        """REQ-001, NFR-003: data/se/ exists and contains all 9 required SE .wav files."""
+        """REQ-001, NFR-003: data/se/ exists, contains all 8 required SE .wav files, and excludes victory.wav (CR-006)."""
         self.assertTrue(SE_DIR.is_dir(), f"Missing SE directory: {SE_DIR}")
+        self.assertFalse(
+            (SE_DIR / "victory.wav").exists(),
+            f"victory.wav must be moved out of data/se/ (CR-006): {SE_DIR / 'victory.wav'}",
+        )
 
         for filename in EXPECTED_SE_FILES:
             with self.subTest(se_file=filename):
@@ -104,7 +110,7 @@ class TestSeAssets(unittest.TestCase):
                 )
 
     def test_REQ_001_REQ_005_REQ_006_REQ_008_REQ_009_all_se_files_are_valid_wav(self) -> None:
-        """REQ-001, REQ-005, REQ-006, REQ-008, REQ-009: All 9 SE files are valid PCM WAV files playable via HTML5 Audio."""
+        """REQ-001, REQ-005, REQ-006, REQ-008, REQ-009: All 8 SE files are valid PCM WAV files playable via HTML5 Audio."""
         for filename in EXPECTED_SE_FILES:
             with self.subTest(se_file=filename):
                 se_path = SE_DIR / filename
@@ -117,9 +123,16 @@ class TestSeAssets(unittest.TestCase):
                 self.assertGreater(params.nframes, 0)
 
     def test_REQ_001_REQ_005_REQ_006_REQ_008_REQ_009_se_files_match_battle_engine_spec(self) -> None:
-        """REQ-001, REQ-005, REQ-006, REQ-008, REQ-009: T-011 SE filenames match DES-005 BattleDataLoader requirements."""
+        """REQ-001, REQ-005, REQ-006, REQ-008, REQ-009: SE filenames (8 files, without victory.wav) match DES-005 BattleDataLoader requirements."""
         self.assertEqual(set(EXPECTED_SE_FILES), set(ENGINE_REQUIRED_SE_FILES))
-        self.assertEqual(len(EXPECTED_SE_FILES), 9)
+        self.assertEqual(len(EXPECTED_SE_FILES), 8)
+        self.assertEqual(len(ENGINE_REQUIRED_SE_FILES), 8)
+        self.assertNotIn("victory.wav", ENGINE_REQUIRED_SE_FILES)
+        self.assertTrue(
+            hasattr(BattleDataLoader, "REQUIRED_SE_FILES"),
+            "BattleDataLoader must expose REQUIRED_SE_FILES (DES-005)",
+        )
+        self.assertEqual(BattleDataLoader.REQUIRED_SE_FILES, EXPECTED_SE_FILES)
 
     def test_REQ_001_wav_validator_rejects_missing_and_invalid_files(self) -> None:
         """REQ-001: WAV validation fails for missing, empty, non-WAV, 0-frame, and truncated files."""
