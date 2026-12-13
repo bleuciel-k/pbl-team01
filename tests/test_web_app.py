@@ -1,4 +1,4 @@
-"""Tests for app.web_app (T-012, T-013, T-014, T-015 / DES-009, DES-010).
+"""Tests for app.web_app (T-012, T-013, T-014, T-015, T-024 / DES-009, DES-010).
 
 Covers REQ-001 through REQ-006, REQ-008, REQ-009, NFR-001 through NFR-004.
 """
@@ -28,6 +28,8 @@ from app.models import (
     PoseId,
     PoseResult,
     ScreenState,
+    StatusEffect,
+    StatusType,
 )
 from app.web_app import GameSessionController, create_server, run_app
 
@@ -174,7 +176,6 @@ def _make_controller(
 ) -> tuple[GameSessionController, FakeCamera, FakeClassifier, PoseHoldTracker, BattleEngine]:
     cam = camera if camera is not None else FakeCamera()
     clf = classifier if classifier is not None else FakeClassifier()
-    trk = tracker if tracker is not None else PoseHoldTracker(hold_seconds=3.0)
     eng = (
         engine
         if engine is not None
@@ -185,11 +186,11 @@ def _make_controller(
         data_dir=data_dir,
         camera=cam,
         classifier=clf,
-        tracker=trk,
+        tracker=tracker,
         engine=eng,
         data_loader=loader,
     )
-    return ctrl, cam, clf, trk, eng
+    return ctrl, cam, clf, ctrl._tracker, eng
 
 
 class TestGameSessionControllerT012(unittest.TestCase):
@@ -346,14 +347,18 @@ class TestGameSessionControllerT012(unittest.TestCase):
         self.assertEqual(after_skill["battle"]["enemies"][0]["hp"], initial_hp)
         self.assertEqual(after_skill["battle"]["phase"], GamePhase.PLAYER_TURN.value)
 
-        # Enter ENEMY_DODGE via engine and ensure trigger_pose does not resolve dodge either
+        # Advance through PLAYER_ACTION_WAIT (2.0s) and ENEMY_ATTACK_ANNOUNCE (1.5s) into ENEMY_DODGE
+        frame = np.zeros((48, 64, 3), dtype=np.uint8)
         ctrl._execute_player_pose_with_vfx(PoseId.PEACE, 1.0)
+        ctrl.process_frame(frame, now=3.0)
+        ctrl.process_frame(frame, now=4.5)
         snap = eng.get_snapshot()
-        if snap.phase == GamePhase.ENEMY_DODGE and snap.dodge_prompt is not None:
-            target_pose = snap.dodge_prompt.target_pose.value
-            after_dodge = ctrl.handle_command("trigger_pose", {"pose_id": target_pose})
-            self.assertEqual(after_dodge["battle"]["phase"], GamePhase.ENEMY_DODGE.value)
-            self.assertNotIn("dodge_success", after_dodge["se_queue"])
+        self.assertEqual(snap.phase, GamePhase.ENEMY_DODGE)
+        self.assertIsNotNone(snap.dodge_prompt)
+        target_pose = snap.dodge_prompt.target_pose.value
+        after_dodge = ctrl.handle_command("trigger_pose", {"pose_id": target_pose})
+        self.assertEqual(after_dodge["battle"]["phase"], GamePhase.ENEMY_DODGE.value)
+        self.assertNotIn("dodge_success", after_dodge["se_queue"])
 
     def test_REQ_005_REQ_006_vfx_events_tied_to_battle_judgments(self) -> None:
         """REQ-005, REQ-006: vfx_events emit matching VFX for all 7 skills (hit & miss) and enemy dodge/hit."""
@@ -362,71 +367,95 @@ class TestGameSessionControllerT012(unittest.TestCase):
         ctrl.handle_command("start_game")
         self.assertEqual(ctrl.get_state()["vfx_events"], [])
 
-        def _clear_enemy_turn() -> None:
-            while eng.get_snapshot().phase == GamePhase.ENEMY_DODGE:
-                ctrl._resolve_enemy_dodge_with_vfx(True, 10.0)
+        frame = np.zeros((48, 64, 3), dtype=np.uint8)
+        clock = [1.0]
+
+        def _tick(dt: float) -> dict[str, Any]:
+            clock[0] += dt
+            return ctrl.process_frame(frame, now=clock[0])
+
+        def _clear_to_player_turn() -> None:
+            for _ in range(20):
+                phase = eng.get_snapshot().phase
+                if phase in (GamePhase.PLAYER_TURN, GamePhase.WIN, GamePhase.LOSE):
+                    return
+                if phase == GamePhase.PLAYER_ACTION_WAIT:
+                    _tick(2.0)
+                elif phase == GamePhase.ENEMY_ATTACK_ANNOUNCE:
+                    _tick(1.5)
+                elif phase == GamePhase.ENEMY_ACTION_WAIT:
+                    _tick(1.0)
+                elif phase == GamePhase.ENEMY_DODGE:
+                    ctrl._resolve_enemy_dodge_with_vfx(True, clock[0])
+                elif phase == GamePhase.ENEMY_TURN_PREPARE:
+                    _tick(0.1)
 
         # 1. GUARD -> shield-block
-        ctrl._execute_player_pose_with_vfx(PoseId.GUARD, 1.0)
+        ctrl._execute_player_pose_with_vfx(PoseId.GUARD, clock[0])
         st_guard = ctrl.get_state()
         self.assertEqual(st_guard["vfx_events"][-1]["effect"], "shield-block")
         self.assertEqual(st_guard["vfx_events"][-1]["target_type"], "player")
 
-        # Enemy dodge fail -> blunt-hit on player if damaged
-        if st_guard["battle"]["phase"] == GamePhase.ENEMY_DODGE.value:
-            hp_before = st_guard["battle"]["player"]["hp"]
-            ctrl._resolve_enemy_dodge_with_vfx(False, 11.0)
-            after_fail = ctrl.get_state()
-            if after_fail["battle"]["player"]["hp"] < hp_before:
-                self.assertEqual(after_fail["vfx_events"][-1]["effect"], "blunt-hit")
-                self.assertEqual(after_fail["vfx_events"][-1]["target_type"], "player")
-            _clear_enemy_turn()
+        # Advance 2.0s + 1.5s to ENEMY_DODGE; dodge fail -> blunt-hit on player if damaged
+        _tick(2.0)
+        _tick(1.5)
+        st_dodge_ready = ctrl.get_state()
+        self.assertEqual(st_dodge_ready["battle"]["phase"], GamePhase.ENEMY_DODGE.value)
+        hp_before = st_dodge_ready["battle"]["player"]["hp"]
+        ctrl._resolve_enemy_dodge_with_vfx(False, clock[0])
+        after_fail = ctrl.get_state()
+        if after_fail["battle"]["player"]["hp"] < hp_before:
+            self.assertEqual(after_fail["vfx_events"][-1]["effect"], "blunt-hit")
+            self.assertEqual(after_fail["vfx_events"][-1]["target_type"], "player")
+        _clear_to_player_turn()
 
         # 2. PHONE (charge) -> spell-charge
-        ctrl._execute_player_pose_with_vfx(PoseId.PHONE, 2.0)
+        ctrl._execute_player_pose_with_vfx(PoseId.PHONE, clock[0])
         st_phone = ctrl.get_state()
         self.assertEqual(st_phone["vfx_events"][-1]["effect"], "spell-charge")
         self.assertEqual(st_phone["vfx_events"][-1]["target_type"], "player")
-        _clear_enemy_turn()
+        _clear_to_player_turn()
 
         # 3. PEACE -> sword-slash (hit or miss)
-        ctrl._execute_player_pose_with_vfx(PoseId.PEACE, 3.0)
+        ctrl._execute_player_pose_with_vfx(PoseId.PEACE, clock[0])
         st_peace = ctrl.get_state()
         self.assertEqual(st_peace["vfx_events"][-1]["effect"], "sword-slash")
         self.assertEqual(st_peace["vfx_events"][-1]["target_type"], "enemy")
         # Enemy dodge success -> shield-block
-        if st_peace["battle"]["phase"] == GamePhase.ENEMY_DODGE.value:
-            ctrl._resolve_enemy_dodge_with_vfx(True, 4.0)
+        _tick(2.0)
+        _tick(1.5)
+        if eng.get_snapshot().phase == GamePhase.ENEMY_DODGE:
+            ctrl._resolve_enemy_dodge_with_vfx(True, clock[0])
             st_dodge_ok = ctrl.get_state()
             self.assertEqual(st_dodge_ok["vfx_events"][-1]["effect"], "shield-block")
             self.assertEqual(st_dodge_ok["vfx_events"][-1]["target_type"], "player")
-        _clear_enemy_turn()
+        _clear_to_player_turn()
 
         # 4. PUNCH -> blunt-hit (hit or miss)
-        ctrl._execute_player_pose_with_vfx(PoseId.PUNCH, 5.0)
+        ctrl._execute_player_pose_with_vfx(PoseId.PUNCH, clock[0])
         st_punch = ctrl.get_state()
         self.assertEqual(st_punch["vfx_events"][-1]["effect"], "blunt-hit")
         self.assertEqual(st_punch["vfx_events"][-1]["target_type"], "enemy")
-        _clear_enemy_turn()
+        _clear_to_player_turn()
 
         # 5. GUN (MP 15) -> arcane-missiles
         eng._player.mp = 100
-        ctrl._execute_player_pose_with_vfx(PoseId.GUN, 6.0)
+        ctrl._execute_player_pose_with_vfx(PoseId.GUN, clock[0])
         st_gun = ctrl.get_state()
         self.assertTrue(any(ev["effect"] == "arcane-missiles" for ev in st_gun["vfx_events"]))
-        _clear_enemy_turn()
+        _clear_to_player_turn()
 
         # 6. HEART (MP 30) -> heal
         eng._player.mp = 100
-        ctrl._execute_player_pose_with_vfx(PoseId.HEART, 7.0)
+        ctrl._execute_player_pose_with_vfx(PoseId.HEART, clock[0])
         st_heart = ctrl.get_state()
         self.assertEqual(st_heart["vfx_events"][-1]["effect"], "heal")
         self.assertEqual(st_heart["vfx_events"][-1]["target_type"], "player")
-        _clear_enemy_turn()
+        _clear_to_player_turn()
 
         # 7. SMASH (MP 90) -> heavy-cleave (+ sword-slash splash when other enemies alive)
         eng._player.mp = 100
-        ctrl._execute_player_pose_with_vfx(PoseId.SMASH, 8.0)
+        ctrl._execute_player_pose_with_vfx(PoseId.SMASH, clock[0])
         st_smash = ctrl.get_state()
         self.assertTrue(any(ev["effect"] == "heavy-cleave" for ev in st_smash["vfx_events"]))
 
@@ -460,7 +489,7 @@ class TestGameSessionControllerT012(unittest.TestCase):
             self.assertEqual(ev["killed"], not st["battle"]["enemies"][0]["alive"])
 
     def test_REQ_005_wave_clear_kill_emits_hit_and_killed_vfx(self) -> None:
-        """REQ-005: Defeating the last enemy of a wave still emits hit=True, killed=True, damage>0 for that enemy."""
+        """REQ-005, REQ-008: Defeating the last enemy emits hit/killed VFX immediately and transitions wave after 2.0s."""
         ctrl, _, _, _, eng = _make_controller()
         ctrl.startup()
         ctrl.handle_command("start_game")
@@ -471,13 +500,15 @@ class TestGameSessionControllerT012(unittest.TestCase):
                 enemy.hp = 1
             else:
                 enemy.hp = 0
+                enemy.alive = False
         eng._selected_target_index = 0
         target_id = eng._enemies[0].instance_id
         wave_before = eng.get_snapshot().wave_index
 
         ctrl._execute_player_pose_with_vfx(PoseId.PEACE, 1.0)
         st = ctrl.get_state()
-        self.assertEqual(st["battle"]["wave_index"], wave_before + 1)
+        self.assertEqual(st["battle"]["phase"], GamePhase.PLAYER_ACTION_WAIT.value)
+        self.assertEqual(st["battle"]["wave_index"], wave_before)
         matching = [ev for ev in st["vfx_events"] if ev.get("target_id") == target_id]
         self.assertTrue(matching)
         ev = matching[-1]
@@ -485,12 +516,17 @@ class TestGameSessionControllerT012(unittest.TestCase):
         self.assertTrue(ev["killed"])
         self.assertEqual(ev["damage"], 1)
 
+        frame = np.zeros((48, 64, 3), dtype=np.uint8)
+        st_after = ctrl.process_frame(frame, now=3.0)
+        self.assertEqual(st_after["battle"]["wave_index"], wave_before + 1)
+        self.assertEqual(st_after["battle"]["phase"], GamePhase.PLAYER_TURN.value)
+
 
 class TestGameSessionControllerT013(unittest.TestCase):
     """T-013: Frame processing, 5-second dodge timer, and background loop (DES-009)."""
 
-    def test_REQ_004_REQ_005_process_frame_encodes_jpeg_and_executes_skill_after_3s_hold(self) -> None:
-        """REQ-004, REQ-005: process_frame() encodes JPEG and executes skill after 3.0s continuous hold (AC-004-2, AC-005-1)."""
+    def test_REQ_004_REQ_005_process_frame_encodes_jpeg_and_executes_skill_after_2_5s_hold(self) -> None:
+        """REQ-004, REQ-005: process_frame() encodes JPEG and executes skill after 2.5s continuous hold (AC-004-2, AC-005-1)."""
         clf = FakeClassifier(default_pose=PoseId.PEACE)
         ctrl, _, _, _, eng = _make_controller(classifier=clf)
         ctrl.startup()
@@ -503,20 +539,28 @@ class TestGameSessionControllerT013(unittest.TestCase):
         self.assertTrue(ctrl.get_latest_jpeg().startswith(b"\xff\xd8"))
         self.assertEqual(state1["recognized_pose"], PoseId.PEACE.value)
         self.assertAlmostEqual(state1["hold_progress"], 0.0, places=2)
-        self.assertAlmostEqual(state1["hold_required"], 3.0, places=2)
+        self.assertAlmostEqual(state1["hold_required"], 2.5, places=2)
 
-        state2 = ctrl.process_frame(frame, now=11.5)
+        state2 = ctrl.process_frame(frame, now=11.25)
         self.assertAlmostEqual(state2["hold_progress"], 0.5, places=2)
         self.assertEqual(eng.get_snapshot().phase, GamePhase.PLAYER_TURN)
 
-        state3 = ctrl.process_frame(frame, now=13.0)
+        state3 = ctrl.process_frame(frame, now=12.5)
         self.assertLess(state3["battle"]["enemies"][0]["hp"], initial_enemy_hp)
-        self.assertEqual(state3["battle"]["phase"], GamePhase.ENEMY_DODGE.value)
-        self.assertIsNotNone(state3["battle"]["dodge_prompt"])
-        self.assertAlmostEqual(state3["hold_required"], 3.0, places=2)
+        self.assertEqual(state3["battle"]["phase"], GamePhase.PLAYER_ACTION_WAIT.value)
+        self.assertAlmostEqual(state3["hold_required"], 2.5, places=2)
 
-    def test_REQ_005_process_frame_does_not_execute_under_3s_or_on_pose_switch(self) -> None:
-        """REQ-005: Switching pose at 2.9s resets hold and does not execute skill (AC-005-3)."""
+        # 2.0s post-action wait -> ENEMY_ATTACK_ANNOUNCE, then 1.5s -> ENEMY_DODGE
+        state4 = ctrl.process_frame(frame, now=14.5)
+        self.assertEqual(state4["battle"]["phase"], GamePhase.ENEMY_ATTACK_ANNOUNCE.value)
+        self.assertIsNone(state4["battle"]["dodge_prompt"])
+
+        state5 = ctrl.process_frame(frame, now=16.0)
+        self.assertEqual(state5["battle"]["phase"], GamePhase.ENEMY_DODGE.value)
+        self.assertIsNotNone(state5["battle"]["dodge_prompt"])
+
+    def test_REQ_005_process_frame_does_not_execute_under_2_5s_or_on_pose_switch(self) -> None:
+        """REQ-005: Switching pose at 2.4s resets hold and does not execute skill (AC-005-3)."""
         clf = FakeClassifier()
         ctrl, _, _, _, _ = _make_controller(classifier=clf)
         ctrl.startup()
@@ -526,62 +570,80 @@ class TestGameSessionControllerT013(unittest.TestCase):
         clf.enqueue(PoseId.PEACE)
         ctrl.process_frame(frame, now=1.0)
         clf.enqueue(PoseId.PEACE)
-        state = ctrl.process_frame(frame, now=3.9)
+        state = ctrl.process_frame(frame, now=3.4)
         self.assertEqual(state["battle"]["phase"], GamePhase.PLAYER_TURN.value)
 
         clf.enqueue(PoseId.PUNCH)
-        state = ctrl.process_frame(frame, now=4.0)
+        state = ctrl.process_frame(frame, now=3.5)
         self.assertEqual(state["hold_elapsed"], 0.0)
         self.assertEqual(state["battle"]["phase"], GamePhase.PLAYER_TURN.value)
 
-    def test_REQ_006_enemy_dodge_succeeds_on_3s_continuous_hold(self) -> None:
-        """REQ-006: During ENEMY_DODGE, 3.0s continuous hold of target_pose resolves dodge as True (AC-006-2)."""
-        clf = FakeClassifier(default_pose=PoseId.PEACE)
+    def test_REQ_006_enemy_dodge_succeeds_on_2_5s_continuous_hold_with_fast_sign_bonus(self) -> None:
+        """REQ-006: During ENEMY_DODGE, 2.5s continuous hold with remaining > 0 resolves dodge with Fast Sign Bonus (AC-006-2)."""
+        clf = FakeClassifier(default_pose=PoseId.GUARD)
+        ctrl, _, _, _, eng = _make_controller(classifier=clf)
+        ctrl.startup()
+        ctrl.handle_command("start_game")
+        eng._player.hp = 20
+        eng._player.mp = 10
+
+        frame = np.zeros((48, 64, 3), dtype=np.uint8)
+        ctrl.process_frame(frame, now=0.0)
+        ctrl.process_frame(frame, now=2.5)  # -> PLAYER_ACTION_WAIT
+        ctrl.process_frame(frame, now=4.5)  # -> ENEMY_ATTACK_ANNOUNCE
+        state = ctrl.process_frame(frame, now=6.0)  # -> ENEMY_DODGE
+        self.assertEqual(state["battle"]["phase"], GamePhase.ENEMY_DODGE.value)
+        target_pose = PoseId(state["battle"]["dodge_prompt"]["target_pose"])
+        hp_before = state["battle"]["player"]["hp"]
+        mp_before = state["battle"]["player"]["mp"]
+
+        clf.default_pose = target_pose
+        ctrl.process_frame(frame, now=6.5)
+        state = ctrl.process_frame(frame, now=9.0)
+        self.assertEqual(state["battle"]["player"]["hp"], hp_before + 1)
+        self.assertEqual(state["battle"]["player"]["mp"], mp_before + 2)
+        self.assertIn("dodge_success", state["se_queue"])
+        self.assertTrue(any("Fast Sign Bonus" in log for log in state["battle"]["logs"]))
+
+    def test_REQ_006_enemy_dodge_timeout_matches_without_bonus_and_mismatches(self) -> None:
+        """REQ-006: At 5.0s timeout, matching pose dodges without Fast Sign Bonus and mismatching pose takes damage (AC-006-2, AC-006-3)."""
+        clf = FakeClassifier(default_pose=PoseId.PHONE)
         ctrl, _, _, _, eng = _make_controller(classifier=clf)
         ctrl.startup()
         ctrl.handle_command("start_game")
 
         frame = np.zeros((48, 64, 3), dtype=np.uint8)
         ctrl.process_frame(frame, now=0.0)
-        state = ctrl.process_frame(frame, now=3.0)
+        ctrl.process_frame(frame, now=2.5)  # -> PLAYER_ACTION_WAIT
+        ctrl.process_frame(frame, now=4.5)  # -> ENEMY_ATTACK_ANNOUNCE
+        state = ctrl.process_frame(frame, now=6.0)  # -> ENEMY_DODGE (enemy 1)
         self.assertEqual(state["battle"]["phase"], GamePhase.ENEMY_DODGE.value)
-        target_pose = PoseId(state["battle"]["dodge_prompt"]["target_pose"])
-        hp_before = state["battle"]["player"]["hp"]
-
-        clf.default_pose = target_pose
-        ctrl.process_frame(frame, now=3.5)
-        state = ctrl.process_frame(frame, now=6.5)
-        self.assertEqual(state["battle"]["player"]["hp"], hp_before)
-        self.assertIn("dodge_success", state["se_queue"])
-
-    def test_REQ_006_enemy_dodge_timeout_matches_and_mismatches(self) -> None:
-        """REQ-006: At 5.0s timeout, matching pose dodges (True) and mismatching pose takes damage (False) (AC-006-2, AC-006-3)."""
-        clf = FakeClassifier(default_pose=PoseId.PEACE)
-        ctrl, _, _, _, _ = _make_controller(classifier=clf)
-        ctrl.startup()
-        ctrl.handle_command("start_game")
-
-        frame = np.zeros((48, 64, 3), dtype=np.uint8)
-        ctrl.process_frame(frame, now=0.0)
-        state = ctrl.process_frame(frame, now=3.0)
         target_pose = PoseId(state["battle"]["dodge_prompt"]["target_pose"])
         wrong_pose = PoseId.GOOD if target_pose != PoseId.GOOD else PoseId.OK
 
         clf.default_pose = wrong_pose
         hp_before = state["battle"]["player"]["hp"]
-        ctrl.process_frame(frame, now=3.5)
-        state = ctrl.process_frame(frame, now=8.5)
-        self.assertLessEqual(state["battle"]["player"]["hp"], hp_before)
+        ctrl.process_frame(frame, now=6.5)
+        state = ctrl.process_frame(frame, now=11.0)  # 5.0s elapsed from 6.0 -> timeout mismatch
+        self.assertLess(state["battle"]["player"]["hp"], hp_before)
 
-        if state["battle"]["phase"] == GamePhase.ENEMY_DODGE.value:
-            next_target = PoseId(state["battle"]["dodge_prompt"]["target_pose"])
-            hp_before_2 = state["battle"]["player"]["hp"]
-            clf.default_pose = None
-            ctrl.process_frame(frame, now=9.0)
-            clf.default_pose = next_target
-            state = ctrl.process_frame(frame, now=14.0)
-            self.assertEqual(state["battle"]["player"]["hp"], hp_before_2)
-            self.assertIn("dodge_success", state["se_queue"])
+        # Enemy 2 enters ENEMY_ATTACK_ANNOUNCE -> after 1.5s -> ENEMY_DODGE
+        self.assertEqual(state["battle"]["phase"], GamePhase.ENEMY_ATTACK_ANNOUNCE.value)
+        state = ctrl.process_frame(frame, now=12.5)
+        self.assertEqual(state["battle"]["phase"], GamePhase.ENEMY_DODGE.value)
+
+        next_target = PoseId(state["battle"]["dodge_prompt"]["target_pose"])
+        eng._player.hp = 20
+        eng._player.mp = 10
+        clf.default_pose = None
+        ctrl.process_frame(frame, now=13.5)
+        clf.default_pose = next_target
+        state = ctrl.process_frame(frame, now=17.5)  # 5.0s elapsed from 12.5 -> 0s timeout match
+        # After enemy 2 finishes, round ends and player turn starts with +10 MP (no Fast Sign Bonus +1 HP / +2 MP)
+        self.assertEqual(state["battle"]["player"]["hp"], 20)
+        self.assertEqual(state["battle"]["player"]["mp"], 20)
+        self.assertIn("dodge_success", state["se_queue"])
+        self.assertFalse(any("Fast Sign Bonus" in log for log in state["battle"]["logs"]))
 
     def test_REQ_003_REQ_009_pauses_dodge_timer_and_prevents_pose_actions_in_modals_and_results(self) -> None:
         """REQ-003, REQ-009: Help/Settings/CameraError pause dodge timer; modals and result screens ignore poses (AC-003-3, AC-009-3)."""
@@ -592,11 +654,13 @@ class TestGameSessionControllerT013(unittest.TestCase):
 
         frame = np.zeros((48, 64, 3), dtype=np.uint8)
         ctrl.process_frame(frame, now=0.0)
-        state = ctrl.process_frame(frame, now=3.0)
+        ctrl.process_frame(frame, now=2.5)  # -> PLAYER_ACTION_WAIT
+        ctrl.process_frame(frame, now=4.5)  # -> ENEMY_ATTACK_ANNOUNCE
+        state = ctrl.process_frame(frame, now=6.0)  # -> ENEMY_DODGE
         self.assertEqual(state["battle"]["phase"], GamePhase.ENEMY_DODGE.value)
 
         clf.default_pose = None
-        state = ctrl.process_frame(frame, now=4.0)
+        state = ctrl.process_frame(frame, now=7.0)
         self.assertAlmostEqual(
             state["battle"]["dodge_prompt"]["remaining_seconds"], 4.0, places=2
         )
@@ -604,7 +668,7 @@ class TestGameSessionControllerT013(unittest.TestCase):
         target_pose = PoseId(state["battle"]["dodge_prompt"]["target_pose"])
         clf.default_pose = target_pose
         ctrl.handle_command("open_help")
-        state = ctrl.process_frame(frame, now=14.0)
+        state = ctrl.process_frame(frame, now=17.0)
         self.assertEqual(state["screen"], ScreenState.BATTLE_HELP.value)
         self.assertAlmostEqual(
             state["battle"]["dodge_prompt"]["remaining_seconds"], 4.0, places=2
@@ -654,6 +718,497 @@ class TestGameSessionControllerT013(unittest.TestCase):
 
         self.assertFalse(cam.is_opened())
         self.assertTrue(clf.closed)
+
+
+class TestGameSessionControllerT024(unittest.TestCase):
+    """T-024: 2.5s hold, Fast Sign Bonus, transition wait timers, and BGM control (DES-009)."""
+
+    @staticmethod
+    def _non_attack_monsters() -> dict[str, dict[str, Any]]:
+        return {
+            "golem_07": {
+                "id": "golem_07",
+                "name": "ゴーレム",
+                "hp": 40,
+                "maxHp": 40,
+                "atk": 12,
+                "def": 8,
+                "spd": 5,
+                "skills": [{"name": "守りがため", "rate": 100, "powerRate": 0.0}],
+                "image": "image/golem.png",
+            },
+            "slime_01": {
+                "id": "slime_01",
+                "name": "スライム",
+                "hp": 10,
+                "maxHp": 10,
+                "atk": 3,
+                "def": 0,
+                "spd": 1,
+                "skills": [{"name": "こうげき", "rate": 100, "powerRate": 1.0}],
+                "image": "image/slime.png",
+            },
+        }
+
+    @staticmethod
+    def _demon_king_monsters() -> dict[str, dict[str, Any]]:
+        return {
+            "demon_king_17": {
+                "id": "demon_king_17",
+                "name": "大魔王",
+                "hp": 100,
+                "maxHp": 100,
+                "atk": 20,
+                "def": 5,
+                "spd": 10,
+                "skills": [
+                    {"name": "終末世界、独り。", "rate": 100, "powerRate": 1.5},
+                    {"name": "こうげき", "rate": 100, "powerRate": 1.0},
+                ],
+                "image": "image/demon_king.png",
+            },
+        }
+
+    def test_REQ_005_REQ_006_default_hold_required_is_2_5_and_resets_at_2_4s(self) -> None:
+        """REQ-005, REQ-006: Default PoseHoldTracker uses 2.5s hold; 2.4s does not confirm and resets on change (CR-003)."""
+        clf = FakeClassifier()
+        ctrl, _, _, _, eng = _make_controller(classifier=clf, tracker=None)
+        ctrl.startup()
+        ctrl.handle_command("start_game")
+
+        self.assertAlmostEqual(ctrl.get_state()["hold_required"], 2.5, places=2)
+
+        frame = np.zeros((48, 64, 3), dtype=np.uint8)
+        clf.enqueue(PoseId.PEACE)
+        ctrl.process_frame(frame, now=0.0)
+        clf.enqueue(PoseId.PEACE)
+        st_2_4 = ctrl.process_frame(frame, now=2.4)
+        self.assertEqual(st_2_4["battle"]["phase"], GamePhase.PLAYER_TURN.value)
+        self.assertAlmostEqual(st_2_4["hold_elapsed"], 2.4, places=2)
+
+        clf.enqueue(None)
+        st_reset = ctrl.process_frame(frame, now=2.45)
+        self.assertEqual(st_reset["hold_elapsed"], 0.0)
+        self.assertEqual(st_reset["battle"]["phase"], GamePhase.PLAYER_TURN.value)
+
+        clf.default_pose = PoseId.PEACE
+        ctrl.process_frame(frame, now=5.0)
+        st_confirm = ctrl.process_frame(frame, now=7.5)
+        self.assertEqual(st_confirm["battle"]["phase"], GamePhase.PLAYER_ACTION_WAIT.value)
+        self.assertEqual(eng.get_snapshot().phase, GamePhase.PLAYER_ACTION_WAIT)
+
+    def test_REQ_006_fast_sign_bonus_on_early_hold_and_not_on_zero_second_match(self) -> None:
+        """REQ-006: Remaining > 0 continuous match passes fast_dodge=True; 0s match passes fast_dodge=False (AC-006-2, CR-001)."""
+        clf = FakeClassifier(default_pose=PoseId.GUARD)
+        ctrl, _, _, _, eng = _make_controller(classifier=clf)
+        ctrl.startup()
+        ctrl.handle_command("start_game")
+
+        frame = np.zeros((48, 64, 3), dtype=np.uint8)
+        # Execute GUARD -> PLAYER_ACTION_WAIT (2.0s) -> ENEMY_ATTACK_ANNOUNCE (1.5s) -> ENEMY_DODGE (enemy 1)
+        ctrl.process_frame(frame, now=0.0)
+        ctrl.process_frame(frame, now=2.5)
+        ctrl.process_frame(frame, now=4.5)
+        state = ctrl.process_frame(frame, now=6.0)
+        self.assertEqual(state["battle"]["phase"], GamePhase.ENEMY_DODGE.value)
+
+        # Case 1: Early 2.5s continuous match while remaining > 0 -> Fast Sign Bonus (+1 HP, +2 MP)
+        eng._player.hp = 20
+        eng._player.mp = 10
+        target1 = PoseId(state["battle"]["dodge_prompt"]["target_pose"])
+        clf.default_pose = target1
+        ctrl.process_frame(frame, now=6.5)  # remaining = 4.5, hold start
+        state_after_1 = ctrl.process_frame(frame, now=9.0)  # remaining = 2.0 > 0, hold = 2.5s
+        self.assertEqual(state_after_1["battle"]["player"]["hp"], 21)
+        self.assertEqual(state_after_1["battle"]["player"]["mp"], 12)
+        self.assertTrue(
+            any("Fast Sign Bonus" in log for log in state_after_1["battle"]["logs"])
+        )
+
+        # Enemy 2 enters ENEMY_ATTACK_ANNOUNCE -> 1.5s -> ENEMY_DODGE
+        self.assertEqual(state_after_1["battle"]["phase"], GamePhase.ENEMY_ATTACK_ANNOUNCE.value)
+        state_e2 = ctrl.process_frame(frame, now=10.5)
+        self.assertEqual(state_e2["battle"]["phase"], GamePhase.ENEMY_DODGE.value)
+
+        # Case 2: 2.5s hold completes exactly at remaining == 0.0 -> fast_dodge=False (no bonus)
+        eng._player.hp = 20
+        eng._player.mp = 10
+        bonus_logs_before = sum(
+            1 for log in eng.get_snapshot().logs if "Fast Sign Bonus" in log
+        )
+        target2 = PoseId(state_e2["battle"]["dodge_prompt"]["target_pose"])
+        clf.default_pose = None
+        ctrl.process_frame(frame, now=13.0)  # remaining = 2.5
+        clf.default_pose = target2
+        ctrl.process_frame(frame, now=13.0)  # hold start at remaining = 2.5
+        state_after_2 = ctrl.process_frame(frame, now=15.5)  # remaining = 0.0, hold = 2.5s
+        # Round ends -> player turn start MP +10 (so MP = 20, NOT 22; HP = 20, NOT 21)
+        self.assertEqual(state_after_2["battle"]["phase"], GamePhase.PLAYER_TURN.value)
+        self.assertEqual(state_after_2["battle"]["player"]["hp"], 20)
+        self.assertEqual(state_after_2["battle"]["player"]["mp"], 20)
+        bonus_logs_after = sum(
+            1 for log in state_after_2["battle"]["logs"] if "Fast Sign Bonus" in log
+        )
+        self.assertEqual(bonus_logs_after, bonus_logs_before)
+
+    def test_REQ_005_REQ_008_REQ_009_player_action_wait_2_0s_and_ignores_poses(self) -> None:
+        """REQ-005, REQ-008, REQ-009: PLAYER_ACTION_WAIT waits 2.0s, ignores poses, and transitions to enemy/wave/lose (CR-002)."""
+        clf = FakeClassifier(default_pose=PoseId.PEACE)
+        ctrl, _, _, _, eng = _make_controller(classifier=clf)
+        ctrl.startup()
+        ctrl.handle_command("start_game")
+
+        frame = np.zeros((48, 64, 3), dtype=np.uint8)
+        ctrl.process_frame(frame, now=0.0)
+        st = ctrl.process_frame(frame, now=2.5)
+        self.assertEqual(st["battle"]["phase"], GamePhase.PLAYER_ACTION_WAIT.value)
+        enemy_hp_after_attack = st["battle"]["enemies"][0]["hp"]
+
+        # At 1.9s (now=4.4), still waiting; continuous PEACE pose must not trigger another attack or advance hold
+        st_mid = ctrl.process_frame(frame, now=4.4)
+        self.assertEqual(st_mid["battle"]["phase"], GamePhase.PLAYER_ACTION_WAIT.value)
+        self.assertEqual(st_mid["battle"]["enemies"][0]["hp"], enemy_hp_after_attack)
+        self.assertEqual(st_mid["hold_elapsed"], 0.0)
+
+        # At 2.0s (now=4.5), transitions to ENEMY_ATTACK_ANNOUNCE
+        st_done = ctrl.process_frame(frame, now=4.5)
+        self.assertEqual(st_done["battle"]["phase"], GamePhase.ENEMY_ATTACK_ANNOUNCE.value)
+
+        # Also verify poison-induced player HP == 0 waits 2.0s before RESULT_LOSE
+        ctrl2, _, _, _, eng2 = _make_controller(classifier=FakeClassifier(default_pose=PoseId.PHONE))
+        ctrl2.startup()
+        ctrl2.handle_command("start_game")
+        eng2._player.hp = 1
+        eng2._player.statuses.append(StatusEffect(StatusType.POISON, 2))
+        ctrl2.process_frame(frame, now=0.0)
+        st_poison = ctrl2.process_frame(frame, now=2.5)
+        self.assertEqual(st_poison["battle"]["player"]["hp"], 0)
+        self.assertEqual(st_poison["battle"]["phase"], GamePhase.PLAYER_ACTION_WAIT.value)
+        self.assertEqual(st_poison["screen"], ScreenState.BATTLE.value)
+
+        st_poison_mid = ctrl2.process_frame(frame, now=4.4)
+        self.assertEqual(st_poison_mid["screen"], ScreenState.BATTLE.value)
+
+        st_poison_lose = ctrl2.process_frame(frame, now=4.5)
+        self.assertEqual(st_poison_lose["battle"]["phase"], GamePhase.LOSE.value)
+        self.assertEqual(st_poison_lose["screen"], ScreenState.RESULT_LOSE.value)
+        self.assertIsNone(st_poison_lose["current_bgm"])
+
+    def test_REQ_006_enemy_attack_announce_1_5s_and_ignores_poses(self) -> None:
+        """REQ-006: ENEMY_ATTACK_ANNOUNCE hides dodge_prompt for 1.5s and ignores pose input until ENEMY_DODGE (AC-006-1, CR-002)."""
+        clf = FakeClassifier(default_pose=PoseId.GUARD)
+        ctrl, _, _, _, _ = _make_controller(classifier=clf)
+        ctrl.startup()
+        ctrl.handle_command("start_game")
+
+        frame = np.zeros((48, 64, 3), dtype=np.uint8)
+        ctrl.process_frame(frame, now=0.0)
+        ctrl.process_frame(frame, now=2.5)  # -> PLAYER_ACTION_WAIT
+        st_ann = ctrl.process_frame(frame, now=4.5)  # -> ENEMY_ATTACK_ANNOUNCE
+        self.assertEqual(st_ann["battle"]["phase"], GamePhase.ENEMY_ATTACK_ANNOUNCE.value)
+        self.assertIsNone(st_ann["battle"]["dodge_prompt"])
+
+        # During 1.5s announce wait, holding a pose must not advance hold or start dodge early
+        clf.default_pose = PoseId.PEACE
+        st_mid = ctrl.process_frame(frame, now=5.9)
+        self.assertEqual(st_mid["battle"]["phase"], GamePhase.ENEMY_ATTACK_ANNOUNCE.value)
+        self.assertIsNone(st_mid["battle"]["dodge_prompt"])
+        self.assertEqual(st_mid["hold_elapsed"], 0.0)
+
+        # At 1.5s (now=6.0), ENEMY_DODGE begins with 5.0s timer and reset hold
+        st_dodge = ctrl.process_frame(frame, now=6.0)
+        self.assertEqual(st_dodge["battle"]["phase"], GamePhase.ENEMY_DODGE.value)
+        self.assertIsNotNone(st_dodge["battle"]["dodge_prompt"])
+        self.assertAlmostEqual(
+            st_dodge["battle"]["dodge_prompt"]["remaining_seconds"], 5.0, places=2
+        )
+        self.assertEqual(st_dodge["hold_elapsed"], 0.0)
+
+    def test_REQ_006_enemy_non_attack_wait_1_0s_applies_effect_and_se_after_delay(self) -> None:
+        """REQ-006: ENEMY_ACTION_WAIT waits 1.0s before applying non-attack SE/effect and ignores poses (AC-006-4, CR-002)."""
+        patterns = {
+            Difficulty.EASY: [[["golem_07"], ["slime_01"], ["slime_01"]]],
+            Difficulty.NORMAL: [[["golem_07"], ["slime_01"], ["slime_01"]]],
+            Difficulty.HARD: [[["golem_07"], ["slime_01"], ["slime_01"]]],
+        }
+        eng = BattleEngine(self._non_attack_monsters(), patterns, rng=random.Random(1))
+        clf = FakeClassifier(default_pose=PoseId.PHONE)
+        ctrl, _, _, _, _ = _make_controller(classifier=clf, engine=eng)
+        ctrl.startup()
+        ctrl.handle_command("start_game")
+
+        frame = np.zeros((48, 64, 3), dtype=np.uint8)
+        ctrl.process_frame(frame, now=0.0)
+        ctrl.process_frame(frame, now=2.5)  # PHONE -> PLAYER_ACTION_WAIT (buff SE for player)
+        st_wait = ctrl.process_frame(frame, now=4.5)  # -> ENEMY_ACTION_WAIT (golem announces 守りがため)
+        self.assertEqual(st_wait["battle"]["phase"], GamePhase.ENEMY_ACTION_WAIT.value)
+        self.assertEqual(st_wait["battle"]["enemies"][0]["statuses"], [])
+        se_count_before = len(st_wait["se_events"])
+
+        # At 0.9s (now=5.4), effect and SE are still not applied and poses are ignored
+        clf.default_pose = PoseId.PEACE
+        st_mid = ctrl.process_frame(frame, now=5.4)
+        self.assertEqual(st_mid["battle"]["phase"], GamePhase.ENEMY_ACTION_WAIT.value)
+        self.assertEqual(st_mid["battle"]["enemies"][0]["statuses"], [])
+        self.assertEqual(len(st_mid["se_events"]), se_count_before)
+        self.assertEqual(st_mid["hold_elapsed"], 0.0)
+
+        # At 1.0s (now=5.5), effect & SE apply and turn returns to PLAYER_TURN
+        st_done = ctrl.process_frame(frame, now=5.5)
+        self.assertEqual(st_done["battle"]["phase"], GamePhase.PLAYER_TURN.value)
+        self.assertGreater(len(st_done["se_events"]), se_count_before)
+        self.assertEqual(st_done["se_events"][-1]["name"], "buff")
+        self.assertTrue(
+            any(
+                s["status_type"] == StatusType.DEF_UP.value
+                for s in st_done["battle"]["enemies"][0]["statuses"]
+            )
+        )
+
+    def test_REQ_006_demon_king_triple_attack_waits_1_5s_only_before_first_hit(self) -> None:
+        """REQ-006: Demon King 3-hit combo waits 1.5s before hit 1 only; hits 2 and 3 start immediately (AC-006-1, CR-002)."""
+        patterns = {
+            Difficulty.EASY: [[["demon_king_17"], ["demon_king_17"], ["demon_king_17"]]],
+            Difficulty.NORMAL: [[["demon_king_17"], ["demon_king_17"], ["demon_king_17"]]],
+            Difficulty.HARD: [[["demon_king_17"], ["demon_king_17"], ["demon_king_17"]]],
+        }
+        eng = BattleEngine(self._demon_king_monsters(), patterns, rng=random.Random(7))
+        clf = FakeClassifier(default_pose=PoseId.PHONE)
+        ctrl, _, _, _, _ = _make_controller(classifier=clf, engine=eng)
+        ctrl.startup()
+        ctrl.handle_command("start_game")
+        eng._enemies[0].hp = 1  # Force "終末世界、独り。" 100%
+
+        frame = np.zeros((48, 64, 3), dtype=np.uint8)
+        ctrl.process_frame(frame, now=0.0)
+        ctrl.process_frame(frame, now=2.5)  # -> PLAYER_ACTION_WAIT
+        st_ann = ctrl.process_frame(frame, now=4.5)  # -> ENEMY_ATTACK_ANNOUNCE
+        self.assertEqual(st_ann["battle"]["phase"], GamePhase.ENEMY_ATTACK_ANNOUNCE.value)
+        self.assertIsNone(st_ann["battle"]["dodge_prompt"])
+
+        # 1.4s -> still announcing
+        st_ann_mid = ctrl.process_frame(frame, now=5.9)
+        self.assertEqual(st_ann_mid["battle"]["phase"], GamePhase.ENEMY_ATTACK_ANNOUNCE.value)
+
+        # 1.5s -> Hit 1 ENEMY_DODGE begins
+        st_hit1 = ctrl.process_frame(frame, now=6.0)
+        self.assertEqual(st_hit1["battle"]["phase"], GamePhase.ENEMY_DODGE.value)
+        self.assertEqual(st_hit1["battle"]["dodge_prompt"]["hit_index"], 1)
+        self.assertEqual(st_hit1["battle"]["dodge_prompt"]["total_hits"], 3)
+
+        # Dodge Hit 1 -> Hit 2 starts IMMEDIATELY in ENEMY_DODGE (no 1.5s announce wait)
+        target1 = PoseId(st_hit1["battle"]["dodge_prompt"]["target_pose"])
+        clf.default_pose = target1
+        ctrl.process_frame(frame, now=6.5)
+        st_hit2 = ctrl.process_frame(frame, now=9.0)
+        self.assertEqual(st_hit2["battle"]["phase"], GamePhase.ENEMY_DODGE.value)
+        self.assertEqual(st_hit2["battle"]["dodge_prompt"]["hit_index"], 2)
+        self.assertAlmostEqual(
+            st_hit2["battle"]["dodge_prompt"]["remaining_seconds"], 5.0, places=2
+        )
+
+        # Dodge Hit 2 -> Hit 3 starts IMMEDIATELY in ENEMY_DODGE (no 1.5s announce wait)
+        target2 = PoseId(st_hit2["battle"]["dodge_prompt"]["target_pose"])
+        clf.default_pose = target2
+        ctrl.process_frame(frame, now=9.5)
+        st_hit3 = ctrl.process_frame(frame, now=12.0)
+        self.assertEqual(st_hit3["battle"]["phase"], GamePhase.ENEMY_DODGE.value)
+        self.assertEqual(st_hit3["battle"]["dodge_prompt"]["hit_index"], 3)
+        self.assertAlmostEqual(
+            st_hit3["battle"]["dodge_prompt"]["remaining_seconds"], 5.0, places=2
+        )
+
+    def test_REQ_003_REQ_004_REQ_005_REQ_006_transition_timers_pause_on_modals_and_camera_error(self) -> None:
+        """REQ-003, REQ-004, REQ-005, REQ-006: 2.0s/1.5s/1.0s transition timers pause during help, settings, and camera error (CR-002)."""
+        frame = np.zeros((48, 64, 3), dtype=np.uint8)
+
+        # 1. Pause PLAYER_ACTION_WAIT (2.0s) via BATTLE_HELP
+        clf1 = FakeClassifier(default_pose=PoseId.GUARD)
+        ctrl1, _, _, trk1, _ = _make_controller(classifier=clf1)
+        ctrl1.startup()
+        ctrl1.handle_command("start_game")
+        ctrl1.process_frame(frame, now=0.0)
+        ctrl1.process_frame(frame, now=2.5)  # PLAYER_ACTION_WAIT (2.0s remaining)
+        ctrl1.process_frame(frame, now=3.5)  # 1.0s elapsed, 1.0s remaining
+
+        ctrl1.handle_command("open_help")
+        ctrl1.process_frame(frame, now=20.0)  # Must remain paused
+        self.assertEqual(ctrl1.get_state()["battle"]["phase"], GamePhase.PLAYER_ACTION_WAIT.value)
+        ctrl1.handle_command("close_help")
+        self.assertIsNone(trk1.get_state().current_pose)
+
+        # First frame after resume re-anchors clock; still 1.0s remaining
+        st_r1 = ctrl1.process_frame(frame, now=21.0)
+        self.assertEqual(st_r1["battle"]["phase"], GamePhase.PLAYER_ACTION_WAIT.value)
+        st_r2 = ctrl1.process_frame(frame, now=21.9)
+        self.assertEqual(st_r2["battle"]["phase"], GamePhase.PLAYER_ACTION_WAIT.value)
+        st_r3 = ctrl1.process_frame(frame, now=22.0)  # +1.0s after resume -> transitions
+        self.assertEqual(st_r3["battle"]["phase"], GamePhase.ENEMY_ATTACK_ANNOUNCE.value)
+
+        # 2. Pause ENEMY_ATTACK_ANNOUNCE (1.5s) via BATTLE_SETTINGS
+        ctrl1.process_frame(frame, now=22.5)  # 0.5s elapsed, 1.0s remaining
+        ctrl1.handle_command("open_settings")
+        ctrl1.process_frame(frame, now=40.0)
+        self.assertEqual(ctrl1.get_state()["battle"]["phase"], GamePhase.ENEMY_ATTACK_ANNOUNCE.value)
+        ctrl1.handle_command("close_settings")
+
+        st_s1 = ctrl1.process_frame(frame, now=41.0)  # re-anchors
+        self.assertEqual(st_s1["battle"]["phase"], GamePhase.ENEMY_ATTACK_ANNOUNCE.value)
+        st_s2 = ctrl1.process_frame(frame, now=41.9)
+        self.assertEqual(st_s2["battle"]["phase"], GamePhase.ENEMY_ATTACK_ANNOUNCE.value)
+        st_s3 = ctrl1.process_frame(frame, now=42.0)  # +1.0s -> ENEMY_DODGE
+        self.assertEqual(st_s3["battle"]["phase"], GamePhase.ENEMY_DODGE.value)
+
+        # 3. Pause ENEMY_ACTION_WAIT (1.0s) via BATTLE_CAMERA_ERROR
+        patterns = {
+            Difficulty.EASY: [[["golem_07"], ["slime_01"], ["slime_01"]]],
+            Difficulty.NORMAL: [[["golem_07"], ["slime_01"], ["slime_01"]]],
+            Difficulty.HARD: [[["golem_07"], ["slime_01"], ["slime_01"]]],
+        }
+        cam2 = FakeCamera()
+        eng2 = BattleEngine(self._non_attack_monsters(), patterns, rng=random.Random(1))
+        ctrl2, _, _, _, _ = _make_controller(
+            camera=cam2, classifier=FakeClassifier(default_pose=PoseId.PHONE), engine=eng2
+        )
+        ctrl2.startup()
+        ctrl2.handle_command("start_game")
+        ctrl2.process_frame(frame, now=0.0)
+        ctrl2.process_frame(frame, now=2.5)  # PLAYER_ACTION_WAIT
+        ctrl2.process_frame(frame, now=4.5)  # ENEMY_ACTION_WAIT (1.0s)
+        ctrl2.process_frame(frame, now=5.0)  # 0.5s elapsed, 0.5s remaining
+
+        # Simulate camera error transition (same path as background loop CameraError)
+        with ctrl2._lock:
+            ctrl2._screen = ScreenState.BATTLE_CAMERA_ERROR
+            ctrl2._pause_battle_timers()
+        ctrl2.process_frame(frame, now=30.0)
+        self.assertEqual(ctrl2.get_state()["battle"]["phase"], GamePhase.ENEMY_ACTION_WAIT.value)
+
+        st_retry = ctrl2.handle_command("retry_camera")
+        self.assertEqual(st_retry["screen"], ScreenState.BATTLE.value)
+        st_c1 = ctrl2.process_frame(frame, now=31.0)  # re-anchors
+        self.assertEqual(st_c1["battle"]["phase"], GamePhase.ENEMY_ACTION_WAIT.value)
+        st_c2 = ctrl2.process_frame(frame, now=31.4)
+        self.assertEqual(st_c2["battle"]["phase"], GamePhase.ENEMY_ACTION_WAIT.value)
+        st_c3 = ctrl2.process_frame(frame, now=31.5)  # +0.5s -> resolved -> PLAYER_TURN
+        self.assertEqual(st_c3["battle"]["phase"], GamePhase.PLAYER_TURN.value)
+
+    def test_REQ_001_REQ_002_REQ_004_REQ_008_REQ_009_title_settings_bgm_toggle_and_current_bgm(self) -> None:
+        """REQ-001, REQ-002, REQ-004, REQ-008, REQ-009: TITLE_SETTINGS/BATTLE_SETTINGS toggle_bgm and current_bgm rules (CR-004)."""
+        # Startup error -> current_bgm is None
+        with tempfile.TemporaryDirectory() as tmp:
+            ctrl_err, _, _, _, _ = _make_controller(data_dir=Path(tmp), use_real_loader=True)
+            self.assertFalse(ctrl_err.startup())
+            err_state = ctrl_err.get_state()
+            self.assertEqual(err_state["screen"], ScreenState.STARTUP_ERROR.value)
+            self.assertIsNone(err_state["current_bgm"])
+
+        ctrl, _, _, _, eng = _make_controller()
+        self.assertTrue(ctrl.startup())
+        st = ctrl.get_state()
+        self.assertTrue(st["bgm_enabled"])
+        self.assertEqual(st["current_bgm"], "BGM_Title.mp3")
+
+        # toggle_bgm outside settings screens is ignored
+        st = ctrl.handle_command("toggle_bgm")
+        self.assertTrue(st["bgm_enabled"])
+        self.assertEqual(st["current_bgm"], "BGM_Title.mp3")
+
+        # TITLE_HELP keeps title BGM
+        st = ctrl.handle_command("open_help")
+        self.assertEqual(st["screen"], ScreenState.TITLE_HELP.value)
+        self.assertEqual(st["current_bgm"], "BGM_Title.mp3")
+        ctrl.handle_command("close_help")
+
+        # TITLE -> open_settings -> TITLE_SETTINGS, toggle_bgm / toggle_mute work, unrelated commands ignored
+        st = ctrl.handle_command("open_settings")
+        self.assertEqual(st["screen"], ScreenState.TITLE_SETTINGS.value)
+        self.assertEqual(st["current_bgm"], "BGM_Title.mp3")
+
+        st = ctrl.handle_command("start_game")
+        self.assertEqual(st["screen"], ScreenState.TITLE_SETTINGS.value)
+
+        st = ctrl.handle_command("toggle_mute")
+        self.assertTrue(st["muted"])
+        st = ctrl.handle_command("toggle_mute")
+        self.assertFalse(st["muted"])
+
+        st = ctrl.handle_command("toggle_bgm")
+        self.assertFalse(st["bgm_enabled"])
+        self.assertIsNone(st["current_bgm"])
+
+        st = ctrl.handle_command("toggle_bgm")
+        self.assertTrue(st["bgm_enabled"])
+        self.assertEqual(st["current_bgm"], "BGM_Title.mp3")
+
+        st = ctrl.handle_command("close_settings")
+        self.assertEqual(st["screen"], ScreenState.TITLE.value)
+        self.assertEqual(st["current_bgm"], "BGM_Title.mp3")
+
+        # Difficulty x Wave (1, 2 -> Battle; 3 -> Boss) and battle modal screens
+        expected_bgm = (
+            ("easy", "BGM_Battle_Easy.mp3", "BGM_Boss_Easy.mp3"),
+            ("normal", "BGM_Battle_Normal.mp3", "BGM_Boss_Normal.mp3"),
+            ("hard", "BGM_Battle_Hard.mp3", "BGM_Boss_Hard.mp3"),
+        )
+        for diff, battle_bgm, boss_bgm in expected_bgm:
+            with self.subTest(difficulty=diff):
+                ctrl.handle_command("set_difficulty", {"difficulty": diff})
+                st = ctrl.handle_command("start_game")
+                self.assertEqual(st["screen"], ScreenState.BATTLE.value)
+                self.assertEqual(st["current_bgm"], battle_bgm)
+
+                # Wave 2 still uses battle_bgm
+                eng._wave_index = 2
+                self.assertEqual(ctrl.get_state()["current_bgm"], battle_bgm)
+
+                # BATTLE_HELP / BATTLE_SETTINGS / BATTLE_CAMERA_ERROR keep current battle BGM
+                self.assertEqual(ctrl.handle_command("open_help")["current_bgm"], battle_bgm)
+                ctrl.handle_command("close_help")
+                self.assertEqual(ctrl.handle_command("open_settings")["current_bgm"], battle_bgm)
+
+                # toggle_bgm in BATTLE_SETTINGS turns BGM off and back on
+                self.assertIsNone(ctrl.handle_command("toggle_bgm")["current_bgm"])
+                self.assertFalse(ctrl.get_state()["bgm_enabled"])
+                self.assertEqual(ctrl.handle_command("toggle_bgm")["current_bgm"], battle_bgm)
+                self.assertTrue(ctrl.get_state()["bgm_enabled"])
+                ctrl.handle_command("close_settings")
+
+                # Wave 3 uses boss_bgm
+                eng._wave_index = 3
+                self.assertEqual(ctrl.get_state()["current_bgm"], boss_bgm)
+
+                # BATTLE_CAMERA_ERROR on Wave 3 keeps boss_bgm
+                with ctrl._lock:
+                    ctrl._screen = ScreenState.BATTLE_CAMERA_ERROR
+                self.assertEqual(ctrl.get_state()["current_bgm"], boss_bgm)
+                ctrl.handle_command("retry_camera")
+
+                # RESULT_WIN stops BGM
+                eng._phase = GamePhase.WIN
+                ctrl._sync_screen_with_battle_phase()
+                st_win = ctrl.get_state()
+                self.assertEqual(st_win["screen"], ScreenState.RESULT_WIN.value)
+                self.assertIsNone(st_win["current_bgm"])
+
+                # Return to title resumes title BGM
+                st_back = ctrl.handle_command("return_title")
+                self.assertEqual(st_back["screen"], ScreenState.TITLE.value)
+                self.assertEqual(st_back["current_bgm"], "BGM_Title.mp3")
+
+        # RESULT_LOSE stops BGM and return_title respects bgm_enabled=False
+        ctrl.handle_command("start_game")
+        ctrl.handle_command("open_settings")
+        ctrl.handle_command("toggle_bgm")  # bgm_enabled = False
+        ctrl.handle_command("close_settings")
+        eng._phase = GamePhase.LOSE
+        ctrl._sync_screen_with_battle_phase()
+        self.assertEqual(ctrl.get_state()["screen"], ScreenState.RESULT_LOSE.value)
+        self.assertIsNone(ctrl.get_state()["current_bgm"])
+        st_title_off = ctrl.handle_command("return_title")
+        self.assertEqual(st_title_off["screen"], ScreenState.TITLE.value)
+        self.assertFalse(st_title_off["bgm_enabled"])
+        self.assertIsNone(st_title_off["current_bgm"])
 
 
 class TestBattleWebServerT014(unittest.TestCase):

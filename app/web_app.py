@@ -35,6 +35,25 @@ from app.models import (
 )
 
 
+_DEFAULT_HOLD_SECONDS = 2.5
+_PLAYER_ACTION_WAIT_SECONDS = 2.0
+_ENEMY_ATTACK_ANNOUNCE_SECONDS = 1.5
+_ENEMY_ACTION_WAIT_SECONDS = 1.0
+_TIME_EPS = 1e-9
+
+_TRANSITION_WAIT_DURATIONS: dict[GamePhase, float] = {
+    GamePhase.PLAYER_ACTION_WAIT: _PLAYER_ACTION_WAIT_SECONDS,
+    GamePhase.ENEMY_ATTACK_ANNOUNCE: _ENEMY_ATTACK_ANNOUNCE_SECONDS,
+    GamePhase.ENEMY_ACTION_WAIT: _ENEMY_ACTION_WAIT_SECONDS,
+}
+
+_BGM_DIFFICULTY_SUFFIX: dict[Difficulty, str] = {
+    Difficulty.EASY: "Easy",
+    Difficulty.NORMAL: "Normal",
+    Difficulty.HARD: "Hard",
+}
+
+
 class GameSessionController:
     """Server-authoritative session state, camera loop, and timer controller (DES-009)."""
 
@@ -57,7 +76,9 @@ class GameSessionController:
         self._camera_index: int = 0
         self._classifier: HandPoseClassifier | None = classifier
         self._tracker: PoseHoldTracker = (
-            tracker if tracker is not None else PoseHoldTracker(hold_seconds=3.0)
+            tracker
+            if tracker is not None
+            else PoseHoldTracker(hold_seconds=_DEFAULT_HOLD_SECONDS)
         )
         self._engine: BattleEngine | None = engine
 
@@ -65,6 +86,7 @@ class GameSessionController:
         self._screen: ScreenState = ScreenState.TITLE
         self._difficulty: Difficulty = Difficulty.NORMAL
         self._muted: bool = False
+        self._bgm_enabled: bool = True
         self._error_message: str = ""
         self._battle_active: bool = False
 
@@ -85,6 +107,9 @@ class GameSessionController:
 
         self._dodge_remaining_seconds: float | None = None
         self._dodge_last_timestamp: float | None = None
+        self._transition_wait_phase: GamePhase | None = None
+        self._transition_wait_remaining_seconds: float | None = None
+        self._transition_wait_last_timestamp: float | None = None
 
         self._stop_event = threading.Event()
         self._worker_thread: threading.Thread | None = None
@@ -256,16 +281,25 @@ class GameSessionController:
                             heavy=True,
                         )
 
-        if res.snapshot.phase == GamePhase.ENEMY_TURN_PREPARE:
+        if res.snapshot.phase == GamePhase.PLAYER_ACTION_WAIT:
+            self._start_transition_wait(GamePhase.PLAYER_ACTION_WAIT, now)
+            self._sync_screen_with_battle_phase()
+        elif res.snapshot.phase == GamePhase.ENEMY_TURN_PREPARE:
             self._advance_enemy_prepare(now)
         else:
             self._sync_screen_with_battle_phase()
 
-    def _resolve_enemy_dodge_with_vfx(self, is_dodged: bool, now: float) -> None:
+    def _resolve_enemy_dodge_with_vfx(
+        self,
+        is_dodged: bool,
+        now: float,
+        *,
+        fast_dodge: bool = False,
+    ) -> None:
         if self._engine is None:
             return
         before_hp = self._engine.get_snapshot().player.hp
-        res = self._engine.resolve_enemy_dodge(is_dodged)
+        res = self._engine.resolve_enemy_dodge(is_dodged, fast_dodge=fast_dodge)
         if is_dodged and "dodge_success" in res.sound_events:
             self._enqueue_vfx("shield-block", "player", None)
         elif res.snapshot.player.hp < before_hp:
@@ -286,6 +320,59 @@ class GameSessionController:
             landmarks=None,
         )
 
+    def _start_transition_wait(self, phase: GamePhase, now: float) -> None:
+        duration = _TRANSITION_WAIT_DURATIONS.get(phase)
+        if duration is None:
+            self._clear_transition_wait()
+            return
+        self._transition_wait_phase = phase
+        self._transition_wait_remaining_seconds = duration
+        self._transition_wait_last_timestamp = now
+
+    def _clear_transition_wait(self) -> None:
+        self._transition_wait_phase = None
+        self._transition_wait_remaining_seconds = None
+        self._transition_wait_last_timestamp = None
+
+    def _pause_battle_timers(self) -> None:
+        self._dodge_last_timestamp = None
+        self._transition_wait_last_timestamp = None
+
+    def _resolve_current_bgm(self) -> str | None:
+        """Determine the active BGM filename for the current screen, difficulty, wave, and setting."""
+        if not self._bgm_enabled:
+            return None
+        if self._screen in (
+            ScreenState.STARTUP_ERROR,
+            ScreenState.RESULT_WIN,
+            ScreenState.RESULT_LOSE,
+        ):
+            return None
+        if self._screen in (
+            ScreenState.TITLE,
+            ScreenState.TITLE_HELP,
+            ScreenState.TITLE_SETTINGS,
+        ):
+            return "BGM_Title.mp3"
+        if self._screen in (
+            ScreenState.BATTLE,
+            ScreenState.BATTLE_HELP,
+            ScreenState.BATTLE_SETTINGS,
+            ScreenState.BATTLE_CAMERA_ERROR,
+        ):
+            difficulty = self._difficulty
+            wave_index = 1
+            if self._battle_active and self._engine is not None:
+                snapshot = self._engine.get_snapshot()
+                if snapshot.phase in (GamePhase.WIN, GamePhase.LOSE):
+                    return None
+                difficulty = snapshot.difficulty
+                wave_index = snapshot.wave_index
+            suffix = _BGM_DIFFICULTY_SUFFIX[difficulty]
+            prefix = "BGM_Boss" if wave_index >= 3 else "BGM_Battle"
+            return f"{prefix}_{suffix}.mp3"
+        return None
+
     def _release_camera_safely(self) -> None:
         if self._camera is not None:
             try:
@@ -302,20 +389,27 @@ class GameSessionController:
             self._screen = ScreenState.RESULT_WIN
             self._dodge_remaining_seconds = None
             self._dodge_last_timestamp = None
+            self._clear_transition_wait()
             self._reset_pose_recognition_state()
         elif snapshot.phase == GamePhase.LOSE:
             self._screen = ScreenState.RESULT_LOSE
             self._dodge_remaining_seconds = None
             self._dodge_last_timestamp = None
+            self._clear_transition_wait()
             self._reset_pose_recognition_state()
         elif snapshot.phase == GamePhase.ENEMY_DODGE and snapshot.dodge_prompt is not None:
+            self._clear_transition_wait()
             if self._dodge_remaining_seconds is None:
                 self._dodge_remaining_seconds = float(
                     snapshot.dodge_prompt.time_limit_seconds
                 )
+        elif snapshot.phase in _TRANSITION_WAIT_DURATIONS:
+            self._dodge_remaining_seconds = None
+            self._dodge_last_timestamp = None
         else:
             self._dodge_remaining_seconds = None
             self._dodge_last_timestamp = None
+            self._clear_transition_wait()
 
     def handle_command(
         self, command: str, payload: dict[str, Any] | None = None
@@ -341,7 +435,7 @@ class GameSessionController:
                     self._enqueue_sound_events(["select"])
                 elif self._screen == ScreenState.BATTLE:
                     self._screen = ScreenState.BATTLE_HELP
-                    self._dodge_last_timestamp = None
+                    self._pause_battle_timers()
                     self._enqueue_sound_events(["select"])
                 return self.get_state()
 
@@ -351,32 +445,48 @@ class GameSessionController:
                     self._enqueue_sound_events(["select"])
                 elif self._screen == ScreenState.BATTLE_HELP:
                     self._reset_pose_recognition_state()
-                    self._dodge_last_timestamp = None
+                    self._pause_battle_timers()
                     self._screen = ScreenState.BATTLE
                     self._sync_screen_with_battle_phase()
                     self._enqueue_sound_events(["select"])
                 return self.get_state()
 
-            if command == "open_settings" and self._screen == ScreenState.BATTLE:
-                self._screen = ScreenState.BATTLE_SETTINGS
-                self._dodge_last_timestamp = None
-                self._enqueue_sound_events(["select"])
+            if command == "open_settings":
+                if self._screen == ScreenState.TITLE:
+                    self._screen = ScreenState.TITLE_SETTINGS
+                    self._enqueue_sound_events(["select"])
+                elif self._screen == ScreenState.BATTLE:
+                    self._screen = ScreenState.BATTLE_SETTINGS
+                    self._pause_battle_timers()
+                    self._enqueue_sound_events(["select"])
                 return self.get_state()
 
-            if command == "close_settings" and self._screen == ScreenState.BATTLE_SETTINGS:
-                self._reset_pose_recognition_state()
-                self._dodge_last_timestamp = None
-                self._screen = ScreenState.BATTLE
-                self._sync_screen_with_battle_phase()
-                self._enqueue_sound_events(["select"])
+            if command == "close_settings":
+                if self._screen == ScreenState.TITLE_SETTINGS:
+                    self._screen = ScreenState.TITLE
+                    self._enqueue_sound_events(["select"])
+                elif self._screen == ScreenState.BATTLE_SETTINGS:
+                    self._reset_pose_recognition_state()
+                    self._pause_battle_timers()
+                    self._screen = ScreenState.BATTLE
+                    self._sync_screen_with_battle_phase()
+                    self._enqueue_sound_events(["select"])
                 return self.get_state()
 
             if command == "toggle_mute" and self._screen in (
                 ScreenState.TITLE,
+                ScreenState.TITLE_SETTINGS,
                 ScreenState.BATTLE,
                 ScreenState.BATTLE_SETTINGS,
             ):
                 self._muted = not self._muted
+                return self.get_state()
+
+            if command == "toggle_bgm" and self._screen in (
+                ScreenState.TITLE_SETTINGS,
+                ScreenState.BATTLE_SETTINGS,
+            ):
+                self._bgm_enabled = not self._bgm_enabled
                 return self.get_state()
 
             if command == "start_game" and self._screen == ScreenState.TITLE:
@@ -385,6 +495,7 @@ class GameSessionController:
                 self._reset_pose_recognition_state()
                 self._dodge_remaining_seconds = None
                 self._dodge_last_timestamp = None
+                self._clear_transition_wait()
                 self._latest_jpeg = None
                 self._vfx_events.clear()
                 snapshot = self._engine.start_battle(self._difficulty)
@@ -434,7 +545,7 @@ class GameSessionController:
 
                 self._error_message = ""
                 self._reset_pose_recognition_state()
-                self._dodge_last_timestamp = None
+                self._pause_battle_timers()
                 self._screen = ScreenState.BATTLE
                 self._sync_screen_with_battle_phase()
                 return self.get_state()
@@ -461,6 +572,7 @@ class GameSessionController:
                             self._camera.open()
                         except CameraError as exc:
                             self._screen = ScreenState.BATTLE_CAMERA_ERROR
+                            self._pause_battle_timers()
                             self._error_message = (
                                 f"カメラ#{self._camera_index}を開けませんでした: {exc}"
                             )
@@ -468,7 +580,7 @@ class GameSessionController:
                         self._error_message = ""
                         if self._screen == ScreenState.BATTLE_CAMERA_ERROR:
                             self._reset_pose_recognition_state()
-                            self._dodge_last_timestamp = None
+                            self._pause_battle_timers()
                             self._screen = ScreenState.BATTLE
                             self._sync_screen_with_battle_phase()
                 self._enqueue_sound_events(["select"])
@@ -487,6 +599,7 @@ class GameSessionController:
                 self._vfx_events.clear()
                 self._dodge_remaining_seconds = None
                 self._dodge_last_timestamp = None
+                self._clear_transition_wait()
                 self._reset_pose_recognition_state()
                 self._screen = ScreenState.TITLE
                 self._enqueue_sound_events(["select"])
@@ -500,7 +613,7 @@ class GameSessionController:
             return self._latest_jpeg
 
     def _advance_enemy_prepare(self, now: float) -> None:
-        """Step through non-attack enemy actions until ENEMY_DODGE or round end."""
+        """Step enemy preparation into announce/wait/dodge or round end."""
         if self._engine is None:
             return
         while self._engine.get_snapshot().phase == GamePhase.ENEMY_TURN_PREPARE:
@@ -510,10 +623,70 @@ class GameSessionController:
                 break
 
         snapshot = self._engine.get_snapshot()
-        if snapshot.phase == GamePhase.ENEMY_DODGE and snapshot.dodge_prompt is not None:
+        if snapshot.phase in (
+            GamePhase.ENEMY_ATTACK_ANNOUNCE,
+            GamePhase.ENEMY_ACTION_WAIT,
+        ):
+            self._start_transition_wait(snapshot.phase, now)
+        elif snapshot.phase == GamePhase.ENEMY_DODGE and snapshot.dodge_prompt is not None:
+            self._clear_transition_wait()
             self._dodge_remaining_seconds = float(snapshot.dodge_prompt.time_limit_seconds)
             self._dodge_last_timestamp = now
+        else:
+            self._clear_transition_wait()
         self._sync_screen_with_battle_phase()
+
+    def _tick_transition_wait(self, phase: GamePhase, now: float) -> bool:
+        """Decrement active transition wait timer; return True once elapsed."""
+        if (
+            self._transition_wait_phase != phase
+            or self._transition_wait_remaining_seconds is None
+        ):
+            self._start_transition_wait(phase, now)
+            return False
+        if self._transition_wait_last_timestamp is None:
+            self._transition_wait_last_timestamp = now
+            return False
+        dt = max(0.0, now - self._transition_wait_last_timestamp)
+        self._transition_wait_last_timestamp = now
+        self._transition_wait_remaining_seconds = max(
+            0.0, self._transition_wait_remaining_seconds - dt
+        )
+        return self._transition_wait_remaining_seconds <= _TIME_EPS
+
+    def _complete_transition_wait(self, phase: GamePhase, now: float) -> None:
+        """Invoke the engine transition corresponding to a completed wait phase."""
+        if self._engine is None:
+            return
+        self._clear_transition_wait()
+        self._tracker.reset()
+
+        if phase == GamePhase.PLAYER_ACTION_WAIT:
+            res = self._engine.complete_player_action_wait()
+            self._enqueue_sound_events(res.sound_events)
+            if res.snapshot.phase == GamePhase.ENEMY_TURN_PREPARE:
+                self._advance_enemy_prepare(now)
+            else:
+                self._sync_screen_with_battle_phase()
+        elif phase == GamePhase.ENEMY_ATTACK_ANNOUNCE:
+            res = self._engine.begin_enemy_dodge()
+            self._enqueue_sound_events(res.sound_events)
+            if (
+                res.snapshot.phase == GamePhase.ENEMY_DODGE
+                and res.snapshot.dodge_prompt is not None
+            ):
+                self._dodge_remaining_seconds = float(
+                    res.snapshot.dodge_prompt.time_limit_seconds
+                )
+                self._dodge_last_timestamp = now
+            self._sync_screen_with_battle_phase()
+        elif phase == GamePhase.ENEMY_ACTION_WAIT:
+            res = self._engine.resolve_enemy_non_attack_action()
+            self._enqueue_sound_events(res.sound_events)
+            if res.snapshot.phase == GamePhase.ENEMY_TURN_PREPARE:
+                self._advance_enemy_prepare(now)
+            else:
+                self._sync_screen_with_battle_phase()
 
     def _handle_dodge_resolution(self, res: BattleActionResult, now: float) -> None:
         """Process the outcome of resolve_enemy_dodge and advance phase/timer."""
@@ -528,6 +701,7 @@ class GameSessionController:
             res.snapshot.phase == GamePhase.ENEMY_DODGE
             and res.snapshot.dodge_prompt is not None
         ):
+            self._clear_transition_wait()
             self._dodge_remaining_seconds = float(
                 res.snapshot.dodge_prompt.time_limit_seconds
             )
@@ -574,18 +748,24 @@ class GameSessionController:
                 )
             )
             self._latest_pose = pose_result
-            hold_state = self._tracker.update(pose_result.pose_id, now)
             snapshot = self._engine.get_snapshot()
 
-            if snapshot.phase == GamePhase.ENEMY_TURN_PREPARE:
+            if snapshot.phase in _TRANSITION_WAIT_DURATIONS:
+                self._tracker.reset()
+                if self._tick_transition_wait(snapshot.phase, now):
+                    self._complete_transition_wait(snapshot.phase, now)
+            elif snapshot.phase == GamePhase.ENEMY_TURN_PREPARE:
+                self._tracker.reset()
                 self._advance_enemy_prepare(now)
             elif snapshot.phase == GamePhase.PLAYER_TURN:
+                hold_state = self._tracker.update(pose_result.pose_id, now)
                 if hold_state.confirmed_pose is not None:
                     self._execute_player_pose_with_vfx(hold_state.confirmed_pose, now)
             elif (
                 snapshot.phase == GamePhase.ENEMY_DODGE
                 and snapshot.dodge_prompt is not None
             ):
+                hold_state = self._tracker.update(pose_result.pose_id, now)
                 if self._dodge_remaining_seconds is None:
                     self._dodge_remaining_seconds = float(
                         snapshot.dodge_prompt.time_limit_seconds
@@ -601,13 +781,18 @@ class GameSessionController:
 
                 target_pose = snapshot.dodge_prompt.target_pose
                 held_match = hold_state.confirmed_pose == target_pose
-                timed_out = self._dodge_remaining_seconds <= 1e-9
+                timed_out = self._dodge_remaining_seconds <= _TIME_EPS
                 timeout_match = timed_out and (pose_result.pose_id == target_pose)
 
-                if held_match or timeout_match:
-                    self._resolve_enemy_dodge_with_vfx(True, now)
+                if held_match and not timed_out:
+                    self._resolve_enemy_dodge_with_vfx(True, now, fast_dodge=True)
+                elif timeout_match or held_match:
+                    self._resolve_enemy_dodge_with_vfx(True, now, fast_dodge=False)
                 elif timed_out:
-                    self._resolve_enemy_dodge_with_vfx(False, now)
+                    self._resolve_enemy_dodge_with_vfx(False, now, fast_dodge=False)
+            else:
+                self._tracker.reset()
+                self._sync_screen_with_battle_phase()
 
             return self.get_state()
 
@@ -634,7 +819,7 @@ class GameSessionController:
                         self._error_message = (
                             f"カメラが接続されていません／映像の取得に失敗しました: {exc}"
                         )
-                        self._dodge_last_timestamp = None
+                        self._pause_battle_timers()
                     self._release_camera_safely()
                 self._stop_event.wait(0.05)
                 continue
@@ -696,6 +881,8 @@ class GameSessionController:
                 "screen": self._screen.value,
                 "difficulty": self._difficulty.value,
                 "muted": self._muted,
+                "bgm_enabled": self._bgm_enabled,
+                "current_bgm": self._resolve_current_bgm(),
                 "camera_index": self._camera_index,
                 "error_message": self._error_message,
                 "recognized_pose": (
