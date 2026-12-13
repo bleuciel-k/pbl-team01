@@ -1,6 +1,6 @@
 # 変更要求
 
-- バージョン: v0.7
+- バージョン: v0.9
 
 ## CR-001: 戦闘バランス調整（攻撃命中係数・MP回復量およびウェーブ遷移時MP回復、一部ステータス変更）
 - 要求者: Web/UI担当（金）、戦闘ロジック担当（金子）
@@ -12,7 +12,7 @@
   4. 制限時間が0になる前に敵の攻撃を回避することに成功した場合、"Fast Sign Bonus"としてHPを ` +1 `、MPを `+2` 回復する。
   5. 主人公の`SPD`を`20`→`25`に引き上げる
 - 理由: テストプレイの結果、通常攻撃のミス率が高く、戦闘テンポが損なわれていること、また MP 回復が緩やかで MP 消費スキル（特に高コスト技）を使いづらいため。
-- ステータス: 未確認
+- ステータス: 影響分析済み
 
 ## CR-002: 戦闘の早さ調整
 - 要求者: 戦闘ロジック担当（金子）
@@ -22,14 +22,14 @@
   2. 敵のターンにおいて、プレイヤーが回避行動をとる必要のある攻撃を敵がする場合、ウィンドウメッセージを表示してから1.5秒後に手の見本とタイマーが表示され、カウントダウンを始める。
   3. 回避行動をとる必要のない敵の行動においては、ウィンドウメッセージが表示されてから1秒後に効果音とその行動による効果の表示を行い、次の敵の行動あるいは主人公のターンに移る。
 - 理由: カメラを使用しない行動が行われたときをはじめ、一瞬で次の攻撃に移ることが多く、何が起こったのかをプレイヤーが把握しにくかったため。
-- ステータス: 未確認
+- ステータス: 影響分析済み
 
 ## CR-003: ポーズ認識時間の変更
 - 要求者: 戦闘ロジック担当（金子）
 - 日付: 2026-12-10
 - 内容:ポーズの認識時間を2.5秒に変更する。
 - 理由: 3秒では戦闘のテンポが少し悪く、2.5秒でも十分な時間だと感じたため。
-- ステータス: 未確認
+- ステータス: 影響分析済み
 
 ## CR-004: BGMの追加、およびそれに伴う設定項目の追加
 - 要求者: 戦闘ロジック担当（金子）
@@ -40,14 +40,21 @@
   3. BGMの追加に伴い、設定画面においてBGMの有無の設定項目を追加する。
   4. 各BGM音源はすべてループ再生とする。
 - 理由: SEだけではゲームプレイが寂しく感じたため。
-- ステータス: 未確認
+- ステータス: 影響分析済み
 
 ## CR-005: ウィンドウメッセージの見易さ変更
 - 要求者: 戦闘ロジック担当（金子）
 - 日付: 2026-12-10
 - 内容:ウィンドウメッセージを表示する場所をHPやMPなどの場所の上に専用の領域で配置したい。
 - 理由:ウィンドウメッセージが小さくて読みにくい
-- ステータス: 未確認
+- ステータス: 影響分析済み
+
+## CR-006: Victory.wavの扱いを変更
+- 要求者: 戦闘ロジック担当（金子）
+- 日付: 2026-12-13
+- 内容:Victory.wavをseではなくbgmに変更したい。
+- 理由:他のBGMを追加したときにVictory.wavのみ安っぽい音になってしまい、違和感が生じたため。
+- ステータス: 仕様反映済み
 
 
 ### 影響分析（AIの報告をもとに人間が確認して記入）
@@ -132,15 +139,44 @@
 | 手動テスト | M-04, M-06 | Windows / macOS 両環境で HP/MP の上にウィンドウメッセージが見やすく崩れず常時表示・スクロールできることを実機確認 | 全員 |
 
 
+#### CR-006: Victory.wavの扱いを変更（`data/se/victory.wav` → `data/bgm/Victory.wav` ループ再生へ変更）
+| 種類 | ID | 変更内容 | 担当者 |
+|------|----|----------|--------|
+| REQ | REQ-001 | 5 章「入出力ファイル仕様」の音声・画像を `SE［WAV］、BGM［MP3 / WAV］` へ更新し、`AC-001-3` の起動時必須アセット検証対象について SE から `victory.wav` を除外（9→8種）、BGM に `Victory.wav`（`data/bgm/Victory.wav`）を追加（7→8種） | 金子 / 金 |
+| REQ | REQ-004 | `AC-004-4` において設定画面の BGM ON/OFF 制御対象に勝利画面（`RESULT_WIN`）の `Victory.wav` を含めることを明記（BGM ON 時は再生・OFF 時は停止、SE ミュート対象からは除外） | 金 |
+| REQ | REQ-008 | 説明および `AC-008-1` の勝利確定時 BGM 仕様を「戦闘 BGM を停止し、BGM 設定が ON のときは `Victory.wav` をループ再生する」へ更新（`AC-008-2` のタイトル復帰時に `BGM_Title.mp3` のループ再生へ切り替える動作と整合） | 金子 / 金 |
+| REQ | REQ-009 | 敗北確定時（`RESULT_LOSE`）は従来通り BGM 停止・`defeat.wav` を SE として再生する旨を `REQ-008` との対比で整合確認 | 金 |
+| NFR | NFR-003 | Windows / macOS 両環境（大文字・小文字を区別する macOS ファイルシステム含む）での `data/bgm/Victory.wav`（大文字 `V`）および `data/bgm/*.mp3` のパス解決・HTML5 Audio ループ再生を確認 | 金子 / 金 |
+| DES | DES-005 | `app/battle_engine.py` の `REQUIRED_SE_FILES` から `"victory.wav"` を削除（9→8種）し、`REQUIRED_BGM_FILES` に `"Victory.wav"` を追加（7→8種、必須アセット総数は 46 のまま）。`design.md` 1 章・3.4 節・6 章・7 章の BGM 形式・件数記述を更新 | 金子 |
+| DES | DES-007, DES-008 | `app/battle_engine.py` の `_handle_wave_cleared()`（主人公行動後の最終ウェーブ勝利および敵ターン中の敵自滅等による最終ウェーブ勝利の共通処理）から `sound_events.append("victory")` を削除（※`BattleEngine` の `sound_events` 契約変更、勝利音は BGM へ一本化） | 金子 |
+| DES | DES-009 | `app/web_app.py` の `GameSessionController._resolve_current_bgm()` を変更し、`bgm_enabled == True` かつ `ScreenState.RESULT_WIN`（および `GamePhase.WIN`）のときに `"Victory.wav"` を返すように更新（`RESULT_LOSE` / `STARTUP_ERROR` / `bgm_enabled == False` は `None` 維持）。`design.md` 5 章状態遷移表も更新 | 金 |
+| DES | DES-010 | `app/web_app.py` の `_serve_file()` で `GET /assets/bgm/Victory.wav`（`Content-Type: audio/wav`）配信時も Range リクエスト（`_send_media`・`Accept-Ranges: bytes`）に対応するよう `"audio/wav"` を対象に追加。`app/static/app.js` の `syncBgm()` で `Victory.wav` のループ再生・切替・停止が動作することを確認 | 金 |
+| タスク | T-007, T-009, T-010, T-011, T-012, T-014, T-015, T-017, T-018, T-022〜T-027（CR-006 用差分タスク新設推奨） | `data/se/victory.wav` の削除および `data/bgm/Victory.wav` 配置、`BattleDataLoader` / `BattleEngine` / `GameSessionController` / `BattleWebServer` の更新、自動テスト更新、結合テスト・手動テスト（`M-02`, `M-07`）の実施 | 金子 / 金 / 全員 |
+| テスト | tests/test_se_assets.py | `EXPECTED_SE_FILES` から `"victory.wav"` を削除し、必須 SE 件数検証（9→8件）および `BattleDataLoader` 定義一致検証を更新 | 金子 |
+| テスト | tests/test_bgm_assets.py | `EXPECTED_BGM_FILES` に `"Victory.wav"` を追加（7→8件）。`.mp3` は MP3 ヘッダ検証、`Victory.wav` は WAV 検証を行うよう更新し、`BattleDataLoader.REQUIRED_BGM_FILES` 一致・件数（7→8件）検証を更新 | 金子 |
+| テスト | tests/test_battle_engine.py | `EXPECTED_SE_FILES`（`"victory.wav"` 削除）・`EXPECTED_BGM_FILES`（`"Victory.wav"` 追加）・`_create_complete_data_dir()`・欠損時 `AssetLoadError` テスト（SE 欠損対象の変更、BGM 欠損対象に `Victory.wav` 追加）を更新。勝利時 `sound_events` テスト 3 件（大魔王撃破・最終ウェーブクリア・メデューサ蛇の目反射）を `"victory"` 不含へ更新 | 金子 |
+| テスト | tests/test_web_app.py | `RESULT_WIN` で `bgm_enabled == True` 時に `current_bgm == "Victory.wav"`・`bgm_enabled == False` 時に `None`・`RESULT_LOSE` は `None` となるテストへ更新。`GET /assets/bgm/Victory.wav` の `Content-Type: audio/wav` および Range 配信（`206` / `Accept-Ranges: bytes`）テストを追加 | 金 |
+| 手動テスト | M-02, M-07 | `data/bgm/Victory.wav` 欠損時の起動エラー表示（`M-02`）、および勝利確定時の `Victory.wav` ループ再生・BGM OFF 停止・敗北時停止・`Enter` でのタイトル復帰時 `BGM_Title.mp3` 切替を Windows / macOS 両環境で実機確認（`M-07`） | 全員 |
+
+
 ### 判断（チームで決める）
 - 承認 / 却下 と その理由:承認-より良いゲーム体験のため
 
 ### 反映結果
+
+#### CR-001〜CR-005
 | 文書 | 変更前バージョン | 変更後バージョン |
 |------|------------------|------------------|
 | requirements.md | v1.5 | v1.6 |
 | design.md | v0.4 | v0.5 |
 | tasks.md | v0.3 | v0.4 |
+
+#### CR-006
+| 文書 | 変更前バージョン | 変更後バージョン |
+|------|------------------|------------------|
+| requirements.md | v1.6 | v1.7 |
+| design.md | v0.5 | v0.6 |
+| tasks.md | v0.5 | v0.6 |
 
 ## 変更履歴
 | バージョン | 日付 | 変更内容 |
@@ -152,3 +188,5 @@
 | v0.5 | 2026-12-11 | CR-004 の BGM ファイル形式を `.wav` から `.mp3` へ変更 |
 | v0.6 | 2026-12-11 | CR-004 に各 BGM 音源をループ再生とする旨を追記 |
 | v0.7 | 2026-12-11 | CR-001〜CR-005 を requirements.md (v1.6)・design.md (v0.5)・tasks.md (v0.4) へ反映し、反映結果のバージョンを記載 |
+| v0.8 | 2026-12-13 | CR-006（`Victory.wav` の SE から BGM への扱い変更）の影響分析欄を確認事項の決定内容に基づき記入し、ステータスを「影響分析済み」に更新 |
+| v0.9 | 2026-12-13 | CR-006 を requirements.md (v1.7)・design.md (v0.6)・tasks.md (v0.6) へ反映し、反映結果のバージョンを記載（CR-006 ステータスを「仕様反映済み」に更新） |

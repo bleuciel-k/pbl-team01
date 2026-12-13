@@ -1,7 +1,7 @@
 # タスクリスト: Victory Sign
 
-- バージョン: v0.5
-- 対応: requirements.md v1.6 / design.md v0.5
+- バージョン: v0.6
+- 対応: requirements.md v1.7 / design.md v0.6
 
 ## 記入ルール
 - 1タスクは30分以内で終わり、テストで完了を確認できる大きさにする
@@ -161,8 +161,8 @@
   - 確認方法: 手動テスト
   - ファイル: `docs/specs/tasks.md`
 
-## 変更要求（CR-001〜CR-005）対応タスク
-> 依存関係順: まず共通基盤（T-020）をマージし、次に補助仕様（T-019）・認識（T-021）・戦闘＆BGMアセット（T-022, T-023）を並行実装し、その後 Web/UI（T-024, T-025）→ 結合テスト（T-026）→ 手動テスト（T-027）の順で進める。
+## 変更要求（CR-001〜CR-006）対応タスク
+> 依存関係順: まず共通基盤（T-020）をマージし、次に補助仕様（T-019）・認識（T-021）・戦闘＆BGMアセット（T-022, T-023）を並行実装し、その後 Web/UI（T-024, T-025）→ CR-006 戦闘＆アセット移行（T-026）・Web/UI 勝利BGM対応（T-027）（並行実施可、実アセット疎通は T-026 反映後）→ 結合テスト（T-028）→ 手動テスト（T-029）の順で進める。
 
 - [x] T-019 補助仕様書（`status.md`, `flow.md`）への CR-001〜CR-003 反映
   - 担当者: 戦闘担当（金子）
@@ -220,18 +220,34 @@
   - 確認方法: 自動テスト（配信・マークアップ確認）＋手動テスト（M-01〜M-07）
   - ファイル: `app/web_app.py`, `app/static/index.html`, `app/static/style.css`, `app/static/app.js`, `tests/test_web_app.py`
 
-- [ ] T-026 CR-001〜CR-005 反映後の全モジュール結合と全自動テスト実行（関連: T-016, T-017）
+- [ ] T-026 `Victory.wav` の BGM 移行に伴うアセット配置・`BattleDataLoader`・`BattleEngine` 更新（CR-006 / 関連: T-007, T-009, T-010, T-011, T-022, T-023）
+  - 担当者: 戦闘担当（金子）
+  - ブランチ: `T-026-victory-bgm-engine`
+  - 対応: CR-006 / REQ-001, REQ-008, REQ-009, NFR-003 / DES-005, DES-007, DES-008
+  - 完了条件: `data/se/victory.wav` を削除し `data/bgm/Victory.wav`（大文字 `V`）を配置したうえで、先に `tests/test_se_assets.py`（`EXPECTED_SE_FILES` から `"victory.wav"` 削除・必須 SE 件数 9→8 件・`BattleDataLoader` 定義一致）、`tests/test_bgm_assets.py`（`EXPECTED_BGM_FILES` に `"Victory.wav"` 追加・7→8 件・`.mp3` は MP3 ヘッダ検証 / `Victory.wav` は WAV 検証・`BattleDataLoader.REQUIRED_BGM_FILES` 一致）、`tests/test_battle_engine.py`（`EXPECTED_SE_FILES` 8 件・`EXPECTED_BGM_FILES` 8 件・`_create_complete_data_dir()`・欠損時 `AssetLoadError` テスト［SE 欠損対象変更・BGM 欠損対象に `Victory.wav` 追加］・勝利時 `sound_events` テスト 3 件［大魔王撃破・最終ウェーブクリア・メデューサ蛇の目反射］から `"victory"` 不含確認）を更新して失敗を確認し、`app/battle_engine.py`（`REQUIRED_SE_FILES` から `"victory.wav"` 削除、`REQUIRED_BGM_FILES` に `"Victory.wav"` 追加、`_handle_wave_cleared()` から `sound_events.append("victory")` 削除）を実装して `python -m unittest tests/test_se_assets.py tests/test_bgm_assets.py tests/test_battle_engine.py -v` が全件合格すること。
+  - 確認方法: 自動テスト
+  - ファイル: `data/se/victory.wav`（削除）, `data/bgm/Victory.wav`（追加）, `app/battle_engine.py`, `tests/test_se_assets.py`, `tests/test_bgm_assets.py`, `tests/test_battle_engine.py`
+
+- [ ] T-027 `GameSessionController` の勝利時 BGM（`Victory.wav`）制御と `BattleWebServer` の `audio/wav` Range 配信対応（CR-006 / 関連: T-012, T-014, T-015, T-024, T-025）
+  - 担当者: Web/UI担当（金）
+  - ブランチ: `T-027-victory-bgm-web`
+  - 対応: CR-006 / REQ-001, REQ-004, REQ-008, REQ-009, NFR-003 / DES-009, DES-010
+  - 完了条件: 先に `tests/test_web_app.py` へ、`RESULT_WIN`（および `GamePhase.WIN`）で `bgm_enabled == True` のとき `current_bgm == "Victory.wav"`・`bgm_enabled == False` のとき `None`、`RESULT_LOSE` は `None`、タイトル復帰時に `"BGM_Title.mp3"` へ切り替わる検証、および `GET /assets/bgm/Victory.wav` の `Content-Type: audio/wav` と Range リクエスト（`206 Partial Content` / `Accept-Ranges: bytes`）配信検証のテストを更新・追加して失敗を確認し、`app/web_app.py`（`GameSessionController._resolve_current_bgm()` の `RESULT_WIN` / `GamePhase.WIN` 判定追加、`_serve_file()` の Range 配信対象へ `"audio/wav"` 追加）を実装（必要に応じ `app/static/app.js` の `syncBgm()` で `Victory.wav` ループ再生・切替・停止を確認・調整）して `python -m unittest tests/test_web_app.py -v` が全件合格すること。
+  - 確認方法: 自動テスト
+  - ファイル: `app/web_app.py`, `app/static/app.js`（必要時）, `tests/test_web_app.py`
+
+- [ ] T-028 CR-001〜CR-006 反映後の全モジュール結合と全自動テスト実行（旧 T-026 / 関連: T-016, T-017）
   - 担当者: 全員（主担当: リポジトリ管理）
-  - ブランチ: `T-026-cr-integration-test`
-  - 対応: CR-001〜CR-005 / REQ-001〜REQ-009, NFR-001〜NFR-005 / DES-001〜DES-010
-  - 完了条件: T-019〜T-025 をすべて結合した状態で `python -m unittest discover -s tests -v`（NFR インポート静的検査含む）を実行し、全テストケースがエラー・スキップなしで合格すること。
+  - ブランチ: `T-028-cr-integration-test`
+  - 対応: CR-001〜CR-006 / REQ-001〜REQ-009, NFR-001〜NFR-005 / DES-001〜DES-010
+  - 完了条件: T-019〜T-027 をすべて結合した状態で `python -m unittest discover -s tests -v`（NFR インポート静的検査含む）を実行し、全テストケースがエラー・スキップなしで合格すること。
   - 確認方法: 自動テスト
   - ファイル: `tests/`
 
-- [ ] T-027 CR-001〜CR-005 反映後の Windows / macOS 両環境での手動テスト実施（関連: T-018）
+- [ ] T-029 CR-001〜CR-006 反映後の Windows / macOS 両環境での手動テスト実施（旧 T-027 / 関連: T-018）
   - 担当者: 全員
-  - ブランチ: `T-027-cr-manual-test`
-  - 対応: CR-001〜CR-005 / REQ-001〜REQ-009, NFR-003, NFR-004 / DES-001〜DES-010
+  - ブランチ: `T-029-cr-manual-test`
+  - 対応: CR-001〜CR-006 / REQ-001〜REQ-009, NFR-003, NFR-004 / DES-001〜DES-010
   - 完了条件: 下記の「手動テスト項目」M-01〜M-07 すべてについて Windows および macOS の両環境で期待結果が確認され、チェックが完了していること（必要に応じて `docs/specs/UI.png` も更新する）。
   - 確認方法: 手動テスト
   - ファイル: `docs/specs/tasks.md`
@@ -240,12 +256,12 @@
 | No | AC | 手順 | 期待結果 | Windows | macOS |
 |----|----|------|----------|---------|-------|
 | M-01 | AC-001-1, AC-001-2, AC-002-1, AC-004-4 | アプリを起動し、タイトル画面の表示・`BGM_Title.mp3` ループ再生・難易度変更（Easy/Normal/Hard）・設定モーダルでの BGM ON/OFF 切替を操作する | タイトル画面に「ゲーム開始」「難易度設定」「操作方法の確認」「設定」が表示され、選択中難易度が画面に反映され、BGM ON 時はタイトル BGM がループ再生し OFF で停止する | タイトル画面の項目は正しく表示され、BGMのON/OFFおよびループ再生も正しく行われた。 | 省略 |
-| M-02 | AC-001-3 | 必須アセット（例: `pose_templates.json`、画像、または `data/bgm/*.mp3`）を一時的にリネームして起動する | クラッシュせずエラー画面に欠損ファイル名が表示され、安全に停止する | 正しくエラーが表示された | 省略 |
+| M-02 | AC-001-3 | 必須アセット（例: `pose_templates.json`、画像、`data/bgm/*.mp3`、または `data/bgm/Victory.wav`）を一時的にリネームして起動する | クラッシュせずエラー画面に欠損ファイル名が表示され、安全に停止する | 未確認（CR-006反映後） | 未確認（CR-006反映後） |
 | M-03 | AC-003-1, AC-003-2, AC-003-3 | タイトル画面および戦闘画面で `H` キーでヘルプを開き、2.5 秒キープおよび Fast Sign Bonus の記載を確認し、カメラに手を映してから `Esc` で閉じる | ポーズ一覧と操作説明（2.5 秒・Fast Sign Bonus）が表示され、表示中は戦闘行動が誤発火せずタイマーが一時停止し、`Esc` で元の画面に戻る | 正しく動作した | 省略 |
 | M-04 | AC-004-1, AC-004-2, AC-NFR-004-1 | カメラ接続状態でゲーム開始し、6 分割画面レイアウト（HP/MP 直上の専用ダイアログ領域の視認性・スクロール）、カメラ映像・タイマー・認識アイコン、および遷移ディレイ（2.0s/1.5s/1.0s）の一時停止を確認する | HP/MP の上にウィンドウメッセージが崩れず見やすく常時表示・スクロールでき、映像とタイマーがフリーズせずリアルタイム（10fps 以上・遅延 0.5 秒以内）で更新される | 正しく動作した | 省略 |
 | M-05 | AC-004-3 | 戦闘中にカメラを抜く（または権限をオフにする） | エラーメッセージが表示され、戦闘および各タイマーが一時停止し、再接続またはタイトル復帰が案内される | 正しく動作した | 省略 |
 | M-06 | AC-005-1, AC-005-2, AC-006-1〜AC-006-4, AC-004-4 | 自分ターンでスキルポーズを 2.5 秒保持（左右キーでターゲット切替）、行動後 2.0 秒待機を確認し、敵ターンで攻撃宣言後 1.5 秒待機（見本・タイマー非表示）→ 5 秒以内に 2.5 秒連続一致回避（Fast Sign Bonus: HP+1/MP+2）・0 秒一致回避・非攻撃技 1.0 秒待機、および設定モーダルでの BGM ON/OFF・SE ミュートを確認する | 2.5 秒保持で確定し、スキル命中・ログ・HP/MP/状態・SE・2.0s/1.5s/1.0s の各テンポが反映され、残り時間 > 0 の回避成功時は Fast Sign Bonus（HP+1/MP+2）が発動し、BGM ON/OFF・SE ミュートが機能する | 正しく動作した | 省略 |
-| M-07 | AC-008-1, AC-008-2, AC-009-1, AC-009-2, AC-NFR-003-1 | Easy/Normal/Hard で Wave 1〜2（通常戦闘 BGM ループ）→ Wave 3（ボス BGM へ切替ループ）→ 全ウェーブ勝利および HP 0 敗北（BGM 停止）まで通しプレイし、`Enter` キーを押す | 難易度・Wave に応じて BGM がループ再生・切替され、勝利/敗北確定で BGM が停止し、終了後はポーズが誤反応せず、`Enter` でタイトル画面に戻り `BGM_Title.mp3` が再開する | 正しく動作した | 省略 |
+| M-07 | AC-004-4, AC-008-1, AC-008-2, AC-009-1, AC-009-2, AC-NFR-003-1 | Easy/Normal/Hard で Wave 1〜2（通常戦闘 BGM ループ）→ Wave 3（ボス BGM へ切替ループ）→ 全ウェーブ勝利（BGM ON 時は `Victory.wav` ループ再生・BGM OFF で停止）および HP 0 敗北（BGM 停止・`defeat.wav` SE 再生）まで通しプレイし、`Enter` キーを押す | 難易度・Wave に応じて BGM がループ再生・切替され、勝利確定で `Victory.wav` がループ再生（BGM OFF で停止）、敗北確定で BGM が停止（`defeat.wav` SE 再生）し、終了後はポーズが誤反応せず、`Enter` でタイトル画面に戻り `BGM_Title.mp3` へ切り替わる | 未確認（CR-006反映後） | 未確認（CR-006反映後） |
 
 ## 変更履歴
 | バージョン | 日付 | 変更内容 |
@@ -255,3 +271,4 @@
 | v0.3 | 2026-12-01 | T-001〜T-015 の担当者名を更新 | アプリケーション名「Victory Sign」を反映（requirements.md v1.1 / design.md v0.3 に対応） |
 | v0.4 | 2026-12-11 | `requirements.md v1.6` / `design.md v0.5` および CR-001〜CR-005 を反映（既存タスク T-006〜T-015 および手動テスト M-01〜M-07 の仕様整合、CR-001〜CR-005 実装用の差分タスク T-019〜T-027 を追加） |
 | v0.5 | 2026-12-12 | T-018までにチェックを付加 |
+| v0.6 | 2026-12-13 | `requirements.md v1.7` / `design.md v0.6` および CR-006 を反映（T-025 の後に CR-006 用タスク T-026・T-027 を新設、未実施の旧 T-026・T-027 を T-028・T-029 として CR-001〜CR-006 対象へ更新、手動テスト M-02・M-07 を更新） |
