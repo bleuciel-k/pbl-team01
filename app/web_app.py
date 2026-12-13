@@ -344,10 +344,11 @@ class GameSessionController:
             return None
         if self._screen in (
             ScreenState.STARTUP_ERROR,
-            ScreenState.RESULT_WIN,
             ScreenState.RESULT_LOSE,
         ):
             return None
+        if self._screen == ScreenState.RESULT_WIN:
+            return "Victory.wav"
         if self._screen in (
             ScreenState.TITLE,
             ScreenState.TITLE_HELP,
@@ -364,7 +365,9 @@ class GameSessionController:
             wave_index = 1
             if self._battle_active and self._engine is not None:
                 snapshot = self._engine.get_snapshot()
-                if snapshot.phase in (GamePhase.WIN, GamePhase.LOSE):
+                if snapshot.phase == GamePhase.WIN:
+                    return "Victory.wav"
+                if snapshot.phase == GamePhase.LOSE:
                     return None
                 difficulty = snapshot.difficulty
                 wave_index = snapshot.wave_index
@@ -1025,7 +1028,7 @@ class _BattleRequestHandler(BaseHTTPRequestHandler):
             )
             return
         content_type = _guess_content_type(file_path)
-        if content_type in ("video/mp4", "audio/mpeg"):
+        if content_type in ("video/mp4", "audio/mpeg", "audio/wav"):
             self._send_media(data, content_type)
         else:
             self._send_bytes(HTTPStatus.OK, content_type, data)

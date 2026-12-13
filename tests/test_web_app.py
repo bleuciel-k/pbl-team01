@@ -1,4 +1,4 @@
-"""Tests for app.web_app (T-012, T-013, T-014, T-015, T-024, T-025 / DES-009, DES-010).
+"""Tests for app.web_app (T-012, T-013, T-014, T-015, T-024, T-025, T-027 / DES-009, DES-010).
 
 Covers REQ-001 through REQ-006, REQ-008, REQ-009, NFR-001 through NFR-004.
 """
@@ -1184,14 +1184,14 @@ class TestGameSessionControllerT024(unittest.TestCase):
                 self.assertEqual(ctrl.get_state()["current_bgm"], boss_bgm)
                 ctrl.handle_command("retry_camera")
 
-                # RESULT_WIN stops BGM
+                # RESULT_WIN plays Victory.wav when BGM is enabled (CR-006)
                 eng._phase = GamePhase.WIN
                 ctrl._sync_screen_with_battle_phase()
                 st_win = ctrl.get_state()
                 self.assertEqual(st_win["screen"], ScreenState.RESULT_WIN.value)
-                self.assertIsNone(st_win["current_bgm"])
+                self.assertEqual(st_win["current_bgm"], "Victory.wav")
 
-                # Return to title resumes title BGM
+                # Return to title switches from Victory.wav to BGM_Title.mp3
                 st_back = ctrl.handle_command("return_title")
                 self.assertEqual(st_back["screen"], ScreenState.TITLE.value)
                 self.assertEqual(st_back["current_bgm"], "BGM_Title.mp3")
@@ -1600,6 +1600,144 @@ class TestBattleWebServerAndUIT025(unittest.TestCase):
         self.assertNotIn(
             "const targetPose = dodgePrompt ? dodgePrompt.target_pose : null;", js
         )
+
+
+class TestVictoryBgmT027(unittest.TestCase):
+    """T-027: Victory.wav BGM control and audio/wav Range delivery (CR-006 / DES-009, DES-010)."""
+
+    def _start_test_server(
+        self, ctrl: GameSessionController
+    ) -> tuple[Any, threading.Thread, str]:
+        server = create_server(ctrl, host="127.0.0.1", port=0)
+        port = server.server_address[1]
+        thread = threading.Thread(
+            target=server.serve_forever,
+            kwargs={"poll_interval": 0.05},
+            daemon=True,
+        )
+        thread.start()
+        return server, thread, f"http://127.0.0.1:{port}"
+
+    def test_REQ_004_REQ_008_REQ_009_victory_bgm_for_result_win_game_phase_win_lose_and_title_return(
+        self,
+    ) -> None:
+        """REQ-004, REQ-008, REQ-009: RESULT_WIN/GamePhase.WIN returns Victory.wav when BGM ON (even if SE muted), None when BGM OFF, RESULT_LOSE is None, and return_title switches to BGM_Title.mp3 (AC-004-4, AC-008-1, AC-008-2, AC-009-1, CR-006)."""
+        ctrl, _, _, _, eng = _make_controller()
+        self.assertTrue(ctrl.startup())
+        ctrl.handle_command("start_game")
+
+        # Mute SE only; BGM remains enabled -> Victory.wav must NOT be muted by SE mute
+        ctrl.handle_command("open_settings")
+        st_muted = ctrl.handle_command("toggle_mute")
+        self.assertTrue(st_muted["muted"])
+        self.assertTrue(st_muted["bgm_enabled"])
+        ctrl.handle_command("close_settings")
+
+        # GamePhase.WIN while screen is still BATTLE resolves to Victory.wav
+        eng._phase = GamePhase.WIN
+        st_phase_win = ctrl.get_state()
+        self.assertEqual(st_phase_win["screen"], ScreenState.BATTLE.value)
+        self.assertEqual(st_phase_win["current_bgm"], "Victory.wav")
+
+        # Synced RESULT_WIN resolves to Victory.wav
+        ctrl._sync_screen_with_battle_phase()
+        st_result_win = ctrl.get_state()
+        self.assertEqual(st_result_win["screen"], ScreenState.RESULT_WIN.value)
+        self.assertEqual(st_result_win["current_bgm"], "Victory.wav")
+
+        # Returning to title switches from Victory.wav to BGM_Title.mp3
+        st_title = ctrl.handle_command("return_title")
+        self.assertEqual(st_title["screen"], ScreenState.TITLE.value)
+        self.assertEqual(st_title["current_bgm"], "BGM_Title.mp3")
+
+        # When bgm_enabled == False, both GamePhase.WIN and RESULT_WIN resolve to None
+        ctrl.handle_command("open_settings")
+        ctrl.handle_command("toggle_bgm")
+        self.assertFalse(ctrl.get_state()["bgm_enabled"])
+        ctrl.handle_command("close_settings")
+
+        ctrl.handle_command("start_game")
+        eng._phase = GamePhase.WIN
+        self.assertIsNone(ctrl.get_state()["current_bgm"])
+        ctrl._sync_screen_with_battle_phase()
+        self.assertEqual(ctrl.get_state()["screen"], ScreenState.RESULT_WIN.value)
+        self.assertIsNone(ctrl.get_state()["current_bgm"])
+        self.assertIsNone(ctrl.handle_command("return_title")["current_bgm"])
+
+        # Re-enable BGM and verify GamePhase.LOSE / RESULT_LOSE resolve to None, then return_title resumes BGM_Title.mp3
+        ctrl.handle_command("open_settings")
+        ctrl.handle_command("toggle_bgm")
+        self.assertTrue(ctrl.get_state()["bgm_enabled"])
+        ctrl.handle_command("close_settings")
+
+        ctrl.handle_command("start_game")
+        eng._phase = GamePhase.LOSE
+        self.assertIsNone(ctrl.get_state()["current_bgm"])
+        ctrl._sync_screen_with_battle_phase()
+        self.assertEqual(ctrl.get_state()["screen"], ScreenState.RESULT_LOSE.value)
+        self.assertIsNone(ctrl.get_state()["current_bgm"])
+
+        st_after_lose = ctrl.handle_command("return_title")
+        self.assertEqual(st_after_lose["screen"], ScreenState.TITLE.value)
+        self.assertEqual(st_after_lose["current_bgm"], "BGM_Title.mp3")
+
+    def test_REQ_001_REQ_004_REQ_008_NFR_003_assets_serves_victory_wav_with_audio_wav_and_range(
+        self,
+    ) -> None:
+        """REQ-001, REQ-004, REQ-008, NFR-003: GET /assets/bgm/Victory.wav returns audio/wav with Accept-Ranges and 206 Partial Content (CR-006)."""
+        ctrl, _, _, _, _ = _make_controller()
+        ctrl.startup()
+        server, thread, base_url = self._start_test_server(ctrl)
+        victory_path = DATA_DIR / "bgm" / "Victory.wav"
+        self.assertTrue(victory_path.is_file())
+        file_size = victory_path.stat().st_size
+        try:
+            # Byte-range request -> 206 Partial Content with audio/wav and Accept-Ranges: bytes
+            req = urllib.request.Request(
+                f"{base_url}/assets/bgm/Victory.wav",
+                headers={"Range": "bytes=0-11"},
+            )
+            with urllib.request.urlopen(req, timeout=5.0) as resp:
+                self.assertEqual(resp.status, 206)
+                self.assertEqual(resp.headers.get("Content-Type"), "audio/wav")
+                self.assertEqual(resp.headers.get("Accept-Ranges"), "bytes")
+                self.assertEqual(
+                    resp.headers.get("Content-Range"), f"bytes 0-11/{file_size}"
+                )
+                header_bytes = resp.read()
+                self.assertEqual(len(header_bytes), 12)
+                self.assertTrue(header_bytes.startswith(b"RIFF"))
+                self.assertEqual(header_bytes[8:12], b"WAVE")
+
+            # Full GET request -> 200 OK with audio/wav and Accept-Ranges: bytes
+            with urllib.request.urlopen(
+                f"{base_url}/assets/bgm/Victory.wav", timeout=10.0
+            ) as resp:
+                self.assertEqual(resp.status, 200)
+                self.assertEqual(resp.headers.get("Content-Type"), "audio/wav")
+                self.assertEqual(resp.headers.get("Accept-Ranges"), "bytes")
+                body = resp.read()
+                self.assertEqual(len(body), file_size)
+                self.assertTrue(body.startswith(b"RIFF"))
+        finally:
+            server.shutdown()
+            server.server_close()
+            thread.join(timeout=2.0)
+
+    def test_REQ_004_REQ_008_REQ_009_ui_js_sync_bgm_supports_victory_wav_loop_and_independent_of_se_mute(
+        self,
+    ) -> None:
+        """REQ-004, REQ-008, REQ-009: app.js syncBgm plays any current_bgm (including Victory.wav) on loop under bgm_enabled without being muted by SE mute (CR-006)."""
+        js = (REPO_ROOT / "app" / "static" / "app.js").read_text(encoding="utf-8")
+        sync_start = js.find("function syncBgm(state)")
+        self.assertGreater(sync_start, 0)
+        sync_end = js.find("function consumeNewVfxEvents", sync_start)
+        sync_block = js[sync_start:sync_end]
+        self.assertIn("/assets/bgm/${encodeURIComponent(desired)}", sync_block)
+        self.assertIn("audio.loop = true;", sync_block)
+        self.assertIn("state.bgm_enabled !== false", sync_block)
+        self.assertNotIn("state.muted", sync_block)
+        self.assertNotIn(".mp3", sync_block)
 
 
 if __name__ == "__main__":
