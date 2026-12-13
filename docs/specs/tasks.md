@@ -204,7 +204,7 @@
   - 確認方法: 自動テスト
   - ファイル: `app/battle_engine.py`, `tests/test_battle_engine.py`
 
-- [ ] T-024 `GameSessionController` の 2.5 秒保持・Fast Sign Bonus・遷移待機タイマー・BGM 制御対応（関連: T-012, T-013）
+- [x] T-024 `GameSessionController` の 2.5 秒保持・Fast Sign Bonus・遷移待機タイマー・BGM 制御対応（関連: T-012, T-013）
   - 担当者: Web/UI担当（金）
   - ブランチ: `T-024-controller-cr001-004`
   - 対応: CR-001, CR-002, CR-003, CR-004 / REQ-001〜REQ-006, REQ-008, REQ-009 / DES-009
@@ -212,7 +212,7 @@
   - 確認方法: 自動テスト
   - ファイル: `app/web_app.py`, `tests/test_web_app.py`
 
-- [ ] T-025 `BattleWebServer` の BGM 配信およびブラウザ UI（BGM ループ・設定・待機表示・2.5 秒＆ボーナス表記・専用ダイアログ領域）更新（関連: T-014, T-015）
+- [x] T-025 `BattleWebServer` の BGM 配信およびブラウザ UI（BGM ループ・設定・待機表示・2.5 秒＆ボーナス表記・専用ダイアログ領域）更新（関連: T-014, T-015）
   - 担当者: Web/UI担当（金）
   - ブランチ: `T-025-web-ui-cr001-005`
   - 対応: CR-001, CR-002, CR-003, CR-004, CR-005 / REQ-001〜REQ-006, REQ-008, REQ-009, NFR-003 / DES-010
@@ -220,7 +220,7 @@
   - 確認方法: 自動テスト（配信・マークアップ確認）＋手動テスト（M-01〜M-07）
   - ファイル: `app/web_app.py`, `app/static/index.html`, `app/static/style.css`, `app/static/app.js`, `tests/test_web_app.py`
 
-- [ ] T-026 `Victory.wav` の BGM 移行に伴うアセット配置・`BattleDataLoader`・`BattleEngine` 更新（CR-006 / 関連: T-007, T-009, T-010, T-011, T-022, T-023）
+- [x] T-026 `Victory.wav` の BGM 移行に伴うアセット配置・`BattleDataLoader`・`BattleEngine` 更新（CR-006 / 関連: T-007, T-009, T-010, T-011, T-022, T-023）
   - 担当者: 戦闘担当（金子）
   - ブランチ: `T-026-victory-bgm-engine`
   - 対応: CR-006 / REQ-001, REQ-008, REQ-009, NFR-003 / DES-005, DES-007, DES-008
@@ -228,7 +228,7 @@
   - 確認方法: 自動テスト
   - ファイル: `data/se/victory.wav`（削除）, `data/bgm/Victory.wav`（追加）, `app/battle_engine.py`, `tests/test_se_assets.py`, `tests/test_bgm_assets.py`, `tests/test_battle_engine.py`
 
-- [ ] T-027 `GameSessionController` の勝利時 BGM（`Victory.wav`）制御と `BattleWebServer` の `audio/wav` Range 配信対応（CR-006 / 関連: T-012, T-014, T-015, T-024, T-025）
+- [x] T-027 `GameSessionController` の勝利時 BGM（`Victory.wav`）制御と `BattleWebServer` の `audio/wav` Range 配信対応（CR-006 / 関連: T-012, T-014, T-015, T-024, T-025）
   - 担当者: Web/UI担当（金）
   - ブランチ: `T-027-victory-bgm-web`
   - 対応: CR-006 / REQ-001, REQ-004, REQ-008, REQ-009, NFR-003 / DES-009, DES-010
@@ -256,12 +256,12 @@
 | No | AC | 手順 | 期待結果 | Windows | macOS |
 |----|----|------|----------|---------|-------|
 | M-01 | AC-001-1, AC-001-2, AC-002-1, AC-004-4 | アプリを起動し、タイトル画面の表示・`BGM_Title.mp3` ループ再生・難易度変更（Easy/Normal/Hard）・設定モーダルでの BGM ON/OFF 切替を操作する | タイトル画面に「ゲーム開始」「難易度設定」「操作方法の確認」「設定」が表示され、選択中難易度が画面に反映され、BGM ON 時はタイトル BGM がループ再生し OFF で停止する | タイトル画面の項目は正しく表示され、BGMのON/OFFおよびループ再生も正しく行われた。 | 省略 |
-| M-02 | AC-001-3 | 必須アセット（例: `pose_templates.json`、画像、`data/bgm/*.mp3`、または `data/bgm/Victory.wav`）を一時的にリネームして起動する | クラッシュせずエラー画面に欠損ファイル名が表示され、安全に停止する | 未確認（CR-006反映後） | 未確認（CR-006反映後） |
+| M-02 | AC-001-3 | 必須アセット（例: `pose_templates.json`、画像、`data/bgm/*.mp3`、または `data/bgm/Victory.wav`）を一時的にリネームして起動する | クラッシュせずエラー画面に欠損ファイル名が表示され、安全に停止する | 期待通りに動作した | 省略 |
 | M-03 | AC-003-1, AC-003-2, AC-003-3 | タイトル画面および戦闘画面で `H` キーでヘルプを開き、2.5 秒キープおよび Fast Sign Bonus の記載を確認し、カメラに手を映してから `Esc` で閉じる | ポーズ一覧と操作説明（2.5 秒・Fast Sign Bonus）が表示され、表示中は戦闘行動が誤発火せずタイマーが一時停止し、`Esc` で元の画面に戻る | 正しく動作した | 省略 |
 | M-04 | AC-004-1, AC-004-2, AC-NFR-004-1 | カメラ接続状態でゲーム開始し、6 分割画面レイアウト（HP/MP 直上の専用ダイアログ領域の視認性・スクロール）、カメラ映像・タイマー・認識アイコン、および遷移ディレイ（2.0s/1.5s/1.0s）の一時停止を確認する | HP/MP の上にウィンドウメッセージが崩れず見やすく常時表示・スクロールでき、映像とタイマーがフリーズせずリアルタイム（10fps 以上・遅延 0.5 秒以内）で更新される | 正しく動作した | 省略 |
 | M-05 | AC-004-3 | 戦闘中にカメラを抜く（または権限をオフにする） | エラーメッセージが表示され、戦闘および各タイマーが一時停止し、再接続またはタイトル復帰が案内される | 正しく動作した | 省略 |
 | M-06 | AC-005-1, AC-005-2, AC-006-1〜AC-006-4, AC-004-4 | 自分ターンでスキルポーズを 2.5 秒保持（左右キーでターゲット切替）、行動後 2.0 秒待機を確認し、敵ターンで攻撃宣言後 1.5 秒待機（見本・タイマー非表示）→ 5 秒以内に 2.5 秒連続一致回避（Fast Sign Bonus: HP+1/MP+2）・0 秒一致回避・非攻撃技 1.0 秒待機、および設定モーダルでの BGM ON/OFF・SE ミュートを確認する | 2.5 秒保持で確定し、スキル命中・ログ・HP/MP/状態・SE・2.0s/1.5s/1.0s の各テンポが反映され、残り時間 > 0 の回避成功時は Fast Sign Bonus（HP+1/MP+2）が発動し、BGM ON/OFF・SE ミュートが機能する | 正しく動作した | 省略 |
-| M-07 | AC-004-4, AC-008-1, AC-008-2, AC-009-1, AC-009-2, AC-NFR-003-1 | Easy/Normal/Hard で Wave 1〜2（通常戦闘 BGM ループ）→ Wave 3（ボス BGM へ切替ループ）→ 全ウェーブ勝利（BGM ON 時は `Victory.wav` ループ再生・BGM OFF で停止）および HP 0 敗北（BGM 停止・`defeat.wav` SE 再生）まで通しプレイし、`Enter` キーを押す | 難易度・Wave に応じて BGM がループ再生・切替され、勝利確定で `Victory.wav` がループ再生（BGM OFF で停止）、敗北確定で BGM が停止（`defeat.wav` SE 再生）し、終了後はポーズが誤反応せず、`Enter` でタイトル画面に戻り `BGM_Title.mp3` へ切り替わる | 未確認（CR-006反映後） | 未確認（CR-006反映後） |
+| M-07 | AC-004-4, AC-008-1, AC-008-2, AC-009-1, AC-009-2, AC-NFR-003-1 | Easy/Normal/Hard で Wave 1〜2（通常戦闘 BGM ループ）→ Wave 3（ボス BGM へ切替ループ）→ 全ウェーブ勝利（BGM ON 時は `Victory.wav` ループ再生・BGM OFF で停止）および HP 0 敗北（BGM 停止・`defeat.wav` SE 再生）まで通しプレイし、`Enter` キーを押す | 難易度・Wave に応じて BGM がループ再生・切替され、勝利確定で `Victory.wav` がループ再生（BGM OFF で停止）、敗北確定で BGM が停止（`defeat.wav` SE 再生）し、終了後はポーズが誤反応せず、`Enter` でタイトル画面に戻り `BGM_Title.mp3` へ切り替わる | 期待通りに動作した | 省略 |
 
 ## 変更履歴
 | バージョン | 日付 | 変更内容 |
