@@ -944,6 +944,8 @@ def _guess_content_type(path: Path) -> str:
         return "image/png"
     if suffix == ".wav":
         return "audio/wav"
+    if suffix == ".mp3":
+        return "audio/mpeg"
     if suffix == ".mp4":
         return "video/mp4"
     guessed, _ = mimetypes.guess_type(str(path))
@@ -1023,13 +1025,13 @@ class _BattleRequestHandler(BaseHTTPRequestHandler):
             )
             return
         content_type = _guess_content_type(file_path)
-        if content_type == "video/mp4":
-            self._send_video(data, content_type)
+        if content_type in ("video/mp4", "audio/mpeg"):
+            self._send_media(data, content_type)
         else:
             self._send_bytes(HTTPStatus.OK, content_type, data)
 
-    def _send_video(self, data: bytes, content_type: str) -> None:
-        # Browsers can request a byte range when loading or seeking a video.
+    def _send_media(self, data: bytes, content_type: str) -> None:
+        # Browsers can request a byte range when loading, seeking, or looping video/audio.
         headers = {"Accept-Ranges": "bytes"}
         requested = re.fullmatch(
             r"bytes=([0-9]{0,20})-([0-9]{0,20})", self.headers.get("Range", "")

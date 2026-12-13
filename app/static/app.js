@@ -30,8 +30,11 @@
 
   const PHASE_LABELS = {
     player_turn: "自分のターン",
+    player_action_wait: "行動結果表示中",
     enemy_turn_prepare: "敵のターン",
+    enemy_attack_announce: "敵の攻撃宣言",
     enemy_dodge: "回避フェーズ",
+    enemy_action_wait: "敵の行動",
     win: "勝利",
     lose: "敗北",
   };
@@ -208,17 +211,16 @@
   let lastPlayedSeId = 0;
   let lastPlayedVfxId = 0;
   let videoAttached = false;
-  let seenLogCount = 0;
-  let toastSeq = 0;
-  let activeToasts = [];
-  let lastToastsSig = "";
-  let dialogExpanded = false;
+  let lastLogsSig = "";
   let openEnemyInfoIndex = null;
   let lastEnemiesSig = "";
   let lastEnemyRosterKey = "";
   const activeVfxByEnemy = new Map();
   let deferredTransitionActive = false;
   let deferredState = null;
+  let bgmAudio = null;
+  let activeBgmFile = null;
+  let pendingBgmRetry = false;
 
   const el = (id) => document.getElementById(id);
 
@@ -265,6 +267,63 @@
         }
       }
     });
+  }
+
+  function attemptBgmPlay() {
+    if (!bgmAudio || !activeBgmFile) {
+      pendingBgmRetry = false;
+      return;
+    }
+    const playPromise = bgmAudio.play();
+    if (playPromise && typeof playPromise.then === "function") {
+      playPromise
+        .then(() => {
+          pendingBgmRetry = false;
+        })
+        .catch(() => {
+          // Autoplay policy blocked playback; retry automatically on first user gesture
+          pendingBgmRetry = true;
+        });
+    } else {
+      pendingBgmRetry = false;
+    }
+  }
+
+  function stopBgm() {
+    pendingBgmRetry = false;
+    activeBgmFile = null;
+    if (bgmAudio) {
+      bgmAudio.pause();
+      bgmAudio.currentTime = 0;
+      bgmAudio = null;
+    }
+  }
+
+  function syncBgm(state) {
+    const desired =
+      state &&
+      state.bgm_enabled !== false &&
+      typeof state.current_bgm === "string" &&
+      state.current_bgm
+        ? state.current_bgm
+        : null;
+
+    if (!desired) {
+      if (bgmAudio || activeBgmFile !== null) {
+        stopBgm();
+      }
+      return;
+    }
+
+    if (desired !== activeBgmFile || !bgmAudio) {
+      stopBgm();
+      activeBgmFile = desired;
+      const audio = new Audio(`/assets/bgm/${encodeURIComponent(desired)}`);
+      audio.loop = true;
+      audio.volume = 0.5;
+      bgmAudio = audio;
+      attemptBgmPlay();
+    }
   }
 
   function consumeNewVfxEvents(state) {
@@ -360,18 +419,44 @@
     const battle = state.battle;
     if (!battle) return;
 
-    // Region 1: Target dodge pose
+    // Region 1: Target dodge pose (hidden during enemy_attack_announce 1.5s wait; shown only in enemy_dodge)
     const dodgePrompt = battle.dodge_prompt;
-    const targetPose = dodgePrompt ? dodgePrompt.target_pose : null;
+    const isEnemyDodge = battle.phase === "enemy_dodge" && Boolean(dodgePrompt);
+    const isEnemyAnnounce = battle.phase === "enemy_attack_announce";
+    const targetPose = isEnemyDodge ? dodgePrompt.target_pose : null;
+    const targetPlaceholderTitle = el("target-pose-placeholder-title");
+    const targetPlaceholderSub = el("target-pose-placeholder-sub");
+    if (targetPlaceholderTitle && targetPlaceholderSub) {
+      if (isEnemyAnnounce) {
+        targetPlaceholderTitle.textContent = "敵の攻撃宣言";
+        targetPlaceholderSub.textContent = "まもなく回避見本を表示";
+      } else if (battle.phase === "enemy_action_wait" || battle.phase === "enemy_turn_prepare") {
+        targetPlaceholderTitle.textContent = "敵のターン";
+        targetPlaceholderSub.textContent = "敵の行動を確認中";
+      } else if (battle.phase === "player_action_wait") {
+        targetPlaceholderTitle.textContent = "行動結果確認中";
+        targetPlaceholderSub.textContent = "次のターンへ移行します";
+      } else {
+        targetPlaceholderTitle.textContent = "自分のターン";
+        targetPlaceholderSub.textContent = "下のスキルポーズを2.5秒キープ";
+      }
+    }
+    const targetDefaultLabel = isEnemyAnnounce
+      ? "攻撃予告中..."
+      : battle.phase === "enemy_action_wait" || battle.phase === "enemy_turn_prepare"
+        ? "敵のターン"
+        : battle.phase === "player_action_wait"
+          ? "行動確認中..."
+          : "自分のターン";
     renderPoseIcon(
       el("target-pose-img"),
       el("target-pose-placeholder"),
       el("target-pose-label"),
       targetPose,
-      "自分のターン"
+      targetDefaultLabel
     );
 
-    // Region 2: Recognized pose & 3s hold bar
+    // Region 2: Recognized pose & 2.5s hold bar
     renderPoseIcon(
       el("recognized-pose-img"),
       el("recognized-pose-placeholder"),
@@ -381,7 +466,7 @@
     );
     const pct = Math.round((state.hold_progress || 0) * 100);
     el("hold-progress-bar").style.width = `${pct}%`;
-    el("hold-progress-text").textContent = `${(state.hold_elapsed || 0).toFixed(1)}s / ${(state.hold_required || 3.0).toFixed(1)}s`;
+    el("hold-progress-text").textContent = `${(state.hold_elapsed || 0).toFixed(1)}s / ${(state.hold_required || 2.5).toFixed(1)}s`;
 
     // Region 3: Camera stream & FPS
     el("camera-fps").textContent = `${(state.fps || 0).toFixed(1)} FPS`;
@@ -600,73 +685,27 @@
       });
     }
 
-    // Region 5: Floating borderless chat-style announcements (12s fade) + expandable history
+    // Region 5: Dedicated always-visible, scrollable dialog log panel
     const logs = Array.isArray(battle.logs) ? battle.logs : [];
-    const nowMs = Date.now();
-    if (logs.length < seenLogCount) {
-      seenLogCount = 0;
-      activeToasts = [];
-    }
-    if (logs.length > seenLogCount) {
-      const newLines = logs.slice(seenLogCount);
-      seenLogCount = logs.length;
-      newLines.forEach((line) => {
-        toastSeq += 1;
-        activeToasts.push({
-          id: toastSeq,
-          text: line,
-          expiresAt: nowMs + 12000,
-        });
-      });
-      if (activeToasts.length > 6) {
-        activeToasts = activeToasts.slice(-6);
-      }
-    }
-    activeToasts = activeToasts.filter((t) => t.expiresAt > nowMs);
-
-    const dialogEl = el("region-dialog");
     const logsEl = el("battle-logs");
-    const toggleBtn = el("btn-toggle-dialog");
-    if (toggleBtn) {
-      toggleBtn.textContent = dialogExpanded ? "▼" : "▲";
-      toggleBtn.setAttribute("aria-expanded", dialogExpanded ? "true" : "false");
-    }
-
-    if (dialogExpanded) {
-      const histSig = `H:${logs.length}`;
-      if (histSig !== lastToastsSig) {
-        lastToastsSig = histSig;
-        dialogEl.classList.add("dialog-expanded");
-        dialogEl.classList.remove("dialog-empty");
-        logsEl.innerHTML = "";
+    const logsSig = `${logs.length}|${logs.length > 0 ? logs[logs.length - 1] : ""}`;
+    if (logsSig !== lastLogsSig) {
+      lastLogsSig = logsSig;
+      logsEl.innerHTML = "";
+      if (logs.length === 0) {
+        const emptyDiv = document.createElement("div");
+        emptyDiv.className = "log-entry log-placeholder";
+        emptyDiv.textContent = "戦闘ログがここに表示されます。";
+        logsEl.appendChild(emptyDiv);
+      } else {
         logs.forEach((line) => {
           const div = document.createElement("div");
           div.className = "log-entry";
           div.textContent = `▶ ${line}`;
           logsEl.appendChild(div);
         });
-        logsEl.scrollTop = logsEl.scrollHeight;
       }
-    } else {
-      dialogEl.classList.remove("dialog-expanded");
-      const toastsSig =
-        "T:" +
-        activeToasts
-          .map((t) => `${t.id}:${t.expiresAt - nowMs <= 1500 ? 1 : 0}`)
-          .join("|");
-      if (toastsSig !== lastToastsSig) {
-        lastToastsSig = toastsSig;
-        dialogEl.classList.toggle("dialog-empty", activeToasts.length === 0);
-        logsEl.innerHTML = "";
-        activeToasts.forEach((t) => {
-          const div = document.createElement("div");
-          const fading = t.expiresAt - nowMs <= 1500;
-          div.className = `log-entry${fading ? " fading" : ""}`;
-          div.textContent = `▶ ${t.text}`;
-          logsEl.appendChild(div);
-        });
-        logsEl.scrollTop = logsEl.scrollHeight;
-      }
+      logsEl.scrollTop = logsEl.scrollHeight;
     }
 
     // Region 6: Player HP, MP, statuses, and skill strip state
@@ -714,6 +753,7 @@
   function renderState(state) {
     latestState = state;
     playSoundEvents(state);
+    syncBgm(state);
 
     if (deferredTransitionActive) {
       deferredState = state;
@@ -784,14 +824,14 @@
     }
 
     el("screen-startup-error").classList.toggle("hidden", screen !== "startup_error");
-    el("screen-title").classList.toggle("hidden", screen !== "title" && screen !== "title_help");
+    el("screen-title").classList.toggle(
+      "hidden",
+      screen !== "title" && screen !== "title_help" && screen !== "title_settings"
+    );
     el("screen-battle").classList.toggle("hidden", !inBattleScreen);
 
     if (!inBattleScreen) {
-      seenLogCount = 0;
-      activeToasts = [];
-      lastToastsSig = "";
-      dialogExpanded = false;
+      lastLogsSig = "";
       openEnemyInfoIndex = null;
       lastEnemiesSig = "";
       lastEnemyRosterKey = "";
@@ -825,13 +865,23 @@
 
     // Modals & Overlays
     el("modal-help").classList.toggle("hidden", screen !== "title_help" && screen !== "battle_help");
-    el("modal-settings").classList.toggle("hidden", screen !== "battle_settings");
+    el("modal-settings").classList.toggle(
+      "hidden",
+      screen !== "title_settings" && screen !== "battle_settings"
+    );
+    const isTitleSettings = screen === "title_settings";
+    el("btn-settings-camera").classList.toggle("hidden", isTitleSettings);
+    el("btn-settings-title").classList.toggle("hidden", isTitleSettings);
+    el("btn-settings-resume").textContent = isTitleSettings ? "閉じる" : "戦闘に戻る";
+
     el("overlay-camera-error").classList.toggle("hidden", screen !== "battle_camera_error");
     const resultOverlay = el("overlay-result");
     resultOverlay.classList.toggle("hidden", screen !== "result_win" && screen !== "result_lose");
     resultOverlay.classList.toggle("result-win", screen === "result_win");
     resultOverlay.classList.toggle("result-lose", screen === "result_lose");
 
+    const bgmEnabled = state.bgm_enabled !== false;
+    el("btn-toggle-bgm").textContent = bgmEnabled ? "BGM: ON" : "BGM: OFF";
     el("btn-toggle-mute").textContent = state.muted ? "効果音: OFF (ミュート)" : "効果音: ON";
     el("camera-error-message").textContent = state.error_message || "カメラ映像を取得できませんでした。";
 
@@ -881,11 +931,13 @@
 
     el("btn-start-game").addEventListener("click", () => sendCommand("start_game"));
     el("btn-title-help").addEventListener("click", () => sendCommand("open_help"));
+    el("btn-title-settings").addEventListener("click", () => sendCommand("open_settings"));
     el("btn-battle-help").addEventListener("click", () => sendCommand("open_help"));
     el("btn-close-help").addEventListener("click", () => sendCommand("close_help"));
     el("btn-battle-settings").addEventListener("click", () => sendCommand("open_settings"));
     el("btn-close-settings").addEventListener("click", () => sendCommand("close_settings"));
     el("btn-settings-resume").addEventListener("click", () => sendCommand("close_settings"));
+    el("btn-toggle-bgm").addEventListener("click", () => sendCommand("toggle_bgm"));
     el("btn-toggle-mute").addEventListener("click", () => sendCommand("toggle_mute"));
     el("btn-switch-camera").addEventListener("click", () => sendCommand("switch_camera"));
     el("btn-settings-camera").addEventListener("click", () => sendCommand("switch_camera"));
@@ -894,14 +946,14 @@
     el("btn-camera-error-title").addEventListener("click", () => sendCommand("return_title"));
     el("btn-result-title").addEventListener("click", () => sendCommand("return_title"));
 
-    el("btn-toggle-dialog").addEventListener("click", (ev) => {
-      ev.stopPropagation();
-      dialogExpanded = !dialogExpanded;
-      lastToastsSig = "";
-      if (latestState && latestState.battle) {
-        renderBattle(latestState);
+    function retryPendingBgmOnUserGesture() {
+      if (pendingBgmRetry && bgmAudio && activeBgmFile) {
+        attemptBgmPlay();
       }
-    });
+    }
+    document.addEventListener("pointerdown", retryPendingBgmOnUserGesture, { capture: true });
+    document.addEventListener("click", retryPendingBgmOnUserGesture, { capture: true });
+    document.addEventListener("keydown", retryPendingBgmOnUserGesture, { capture: true });
 
     document.addEventListener("click", () => {
       if (openEnemyInfoIndex !== null) {
@@ -933,6 +985,9 @@
         } else if (key === "h" || key === "H") {
           event.preventDefault();
           sendCommand("open_help");
+        } else if (key === "Escape") {
+          event.preventDefault();
+          sendCommand("open_settings");
         }
       } else if (screen === "title_help" || screen === "battle_help") {
         if (key === "Escape") {
@@ -956,7 +1011,7 @@
           event.preventDefault();
           sendCommand("open_settings");
         }
-      } else if (screen === "battle_settings") {
+      } else if (screen === "title_settings" || screen === "battle_settings") {
         if (key === "Escape") {
           event.preventDefault();
           sendCommand("close_settings");

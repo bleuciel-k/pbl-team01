@@ -309,17 +309,17 @@ body {
   font-size: 13px;
 }
 
-/* 6-Region Battle Grid: 25% left column (target / recognized / camera) + 75% game & player */
+/* 6-Region Battle Grid: 25% left column (target / recognized / camera) + 75% game / dialog / player */
 .battle-grid {
   position: relative;
   z-index: 2;
   display: grid;
   grid-template-columns: 25% 75%;
-  grid-template-rows: 34% 33% 1fr auto;
+  grid-template-rows: 32% 31% minmax(108px, 1fr) auto;
   grid-template-areas:
     "target game"
     "recognized game"
-    "camera game"
+    "camera dialog"
     "camera player";
   height: 100vh;
   width: 100vw;
@@ -369,90 +369,17 @@ body {
   box-shadow: 0 0 18px rgba(212, 77, 70, 0.36);
 }
 
-/* Floating, nearly borderless chat-style announcement box + expandable history */
+/* Dedicated always-visible, scrollable dialog log region directly above player HP/MP */
 .panel-dialog {
-  grid-area: game;
-  align-self: end;
-  justify-self: stretch;
-  position: relative;
-  z-index: 12;
-  pointer-events: none;
-  margin: 0 12px 26px 12px;
-  padding: 6px 10px 6px 32px;
-  background: linear-gradient(180deg, rgba(16, 12, 10, 0.14) 0%, rgba(16, 12, 10, 0.72) 100%);
-  border: none;
-  border-left: 2px solid rgba(184, 145, 73, 0.35);
-  box-shadow: none;
-  min-height: 24px;
-  max-height: 170px;
-  overflow: visible;
-  transition: opacity 0.3s ease, max-height 0.25s ease, padding 0.25s ease, background 0.2s ease;
+  grid-area: dialog;
+  padding: 6px 12px 8px;
+  min-height: 0;
 }
 
 .panel-dialog .panel-header {
-  display: none;
-}
-
-.dialog-toggle-btn {
-  position: absolute;
-  left: 4px;
-  bottom: 3px;
-  width: 22px;
-  height: 20px;
-  pointer-events: auto;
-  cursor: pointer;
-  background: var(--iron);
-  border: 1px solid var(--iron-hi);
-  box-shadow: 0 0 0 1px var(--ink);
-  color: var(--text);
-  font-size: 10px;
-  line-height: 18px;
-  text-align: center;
-  z-index: 15;
-}
-
-.dialog-toggle-btn:hover {
-  background: var(--iron-hover);
-  border-color: var(--muted);
-}
-
-.dialog-toggle-btn:focus-visible {
-  outline: 2px solid var(--brass-bright);
-  outline-offset: 1px;
-}
-
-.panel-dialog.dialog-empty {
-  background: transparent;
-  border-left-color: transparent;
-  padding-top: 0;
-  padding-bottom: 0;
-  min-height: 22px;
-}
-
-.panel-dialog.dialog-empty .battle-logs {
-  display: none;
-}
-
-.panel-dialog.dialog-expanded {
-  pointer-events: auto;
-  height: 220px;
-  max-height: 240px;
-  padding: 8px 10px 8px 34px;
-  background: transparent;
-  border-style: solid;
-  border-width: 8px;
-  border-image-source: var(--stone-frame-img);
-  border-image-slice: 6 fill;
-  border-image-width: 12px;
-  border-image-repeat: stretch;
-  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.85);
-  image-rendering: pixelated;
-}
-
-.panel-dialog.dialog-expanded .battle-logs {
-  overflow-y: auto;
-  justify-content: flex-start;
-  padding-right: 4px;
+  margin-bottom: 4px;
+  padding-bottom: 3px;
+  font-size: 12px;
 }
 
 .panel-player {
@@ -1335,19 +1262,36 @@ body {
 
 .battle-logs {
   flex: 1;
-  overflow: hidden;
-  font-size: 12px;
-  line-height: 1.4;
+  min-height: 0;
+  overflow-y: auto;
+  font-size: 14px;
+  line-height: 1.55;
   display: flex;
   flex-direction: column;
-  justify-content: flex-end;
-  gap: 3px;
+  justify-content: flex-start;
+  gap: 4px;
+  padding: 2px 6px 2px 2px;
+  scrollbar-width: thin;
+  scrollbar-color: var(--stone-bevel) var(--iron-deep);
+}
+
+.battle-logs::-webkit-scrollbar {
+  width: 8px;
+}
+
+.battle-logs::-webkit-scrollbar-track {
+  background: var(--iron-deep);
+}
+
+.battle-logs::-webkit-scrollbar-thumb {
+  background: var(--stone-bevel);
+  border: 1px solid var(--ink);
 }
 
 @keyframes chatRise {
   from {
     opacity: 0;
-    transform: translateY(8px);
+    transform: translateY(4px);
   }
   to {
     opacity: 1;
@@ -1356,15 +1300,27 @@ body {
 }
 
 .log-entry {
-  padding: 2px 6px;
+  padding: 3px 8px;
   color: var(--text);
-  text-shadow: 1px 1px 0 var(--ink), 0 0 6px rgba(0, 0, 0, 0.9);
-  animation: chatRise 0.22s ease-out;
-  transition: opacity 1.5s ease;
+  text-shadow: 1px 1px 0 var(--ink);
+  border-left: 2px solid rgba(176, 166, 188, 0.25);
+  background: rgba(20, 18, 27, 0.55);
+  animation: chatRise 0.18s ease-out;
+  word-break: break-word;
 }
 
-.log-entry.fading {
-  opacity: 0;
+.log-entry:last-child {
+  border-left-color: var(--brass-bright);
+  background: rgba(43, 39, 59, 0.72);
+  color: #fff6e6;
+  font-weight: 600;
+}
+
+.log-entry.log-placeholder {
+  color: var(--muted);
+  border-left-color: transparent;
+  background: transparent;
+  font-weight: 400;
 }
 
 .player-bars-grid {
