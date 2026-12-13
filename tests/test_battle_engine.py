@@ -1,4 +1,4 @@
-"""Tests for BattleDataLoader and BattleEngine in app.battle_engine (DES-005 / T-007, DES-006 / T-008, DES-007 / T-009, DES-008 / T-010, T-023).
+"""Tests for BattleDataLoader and BattleEngine in app.battle_engine (DES-005 / T-007, DES-006 / T-008, DES-007 / T-009, DES-008 / T-010, T-022, T-023, T-026).
 
 Covers REQ-001, REQ-002, REQ-004, REQ-005, REQ-006, REQ-008, REQ-009, NFR-003.
 """
@@ -36,7 +36,6 @@ EXPECTED_SE_FILES: tuple[str, ...] = (
     "buff.wav",
     "dodge_success.wav",
     "damage.wav",
-    "victory.wav",
     "defeat.wav",
     "select.wav",
 )
@@ -49,6 +48,7 @@ EXPECTED_BGM_FILES: tuple[str, ...] = (
     "BGM_Boss_Easy.mp3",
     "BGM_Boss_Normal.mp3",
     "BGM_Boss_Hard.mp3",
+    "Victory.wav",
 )
 
 EXPECTED_PATTERNS: dict[Difficulty, list[list[list[str]]]] = {
@@ -168,7 +168,10 @@ def _create_complete_data_dir(root: Path) -> Path:
         (se_dir / se_name).write_bytes(b"RIFF_DUMMY")
 
     for bgm_name in EXPECTED_BGM_FILES:
-        (bgm_dir / bgm_name).write_bytes(b"\xff\xfb\xb0\x00" + b"\x00" * 16)
+        if bgm_name.lower().endswith(".wav"):
+            (bgm_dir / bgm_name).write_bytes(b"RIFF_DUMMY")
+        else:
+            (bgm_dir / bgm_name).write_bytes(b"\xff\xfb\xb0\x00" + b"\x00" * 16)
 
     pose_templates_payload = {
         "version": "1.0",
@@ -260,6 +263,8 @@ class TestBattleDataLoader(unittest.TestCase):
 
             self.assertEqual(len(expected_paths), 46)
             self.assertEqual(set(validated), expected_paths)
+            self.assertIn(data_dir / "bgm" / "Victory.wav", validated)
+            self.assertNotIn(data_dir / "se" / "victory.wav", validated)
 
     def test_REQ_001_NFR_003_missing_enemy_image_raises_asset_load_error(self) -> None:
         """REQ-001, NFR-003: Missing any of the 17 enemy images raises AssetLoadError with path."""
@@ -290,8 +295,8 @@ class TestBattleDataLoader(unittest.TestCase):
                     self.assertIn(str(missing), str(ctx.exception))
 
     def test_REQ_001_NFR_003_missing_se_wav_raises_asset_load_error(self) -> None:
-        """REQ-001, NFR-003: Missing any required SE .wav raises AssetLoadError with path."""
-        for se_name in ("attack.wav", "victory.wav"):
+        """REQ-001, NFR-003: Missing any of the 8 required SE .wav files raises AssetLoadError with path."""
+        for se_name in ("attack.wav", "defeat.wav"):
             with self.subTest(se=se_name):
                 with tempfile.TemporaryDirectory() as tmp:
                     data_dir = _create_complete_data_dir(Path(tmp))
@@ -303,8 +308,8 @@ class TestBattleDataLoader(unittest.TestCase):
                         loader.validate_required_assets()
                     self.assertIn(str(missing), str(ctx.exception))
 
-    def test_REQ_001_REQ_002_NFR_003_missing_bgm_mp3_raises_asset_load_error(self) -> None:
-        """REQ-001, REQ-002, NFR-003: Missing any of the 7 required BGM .mp3 files raises AssetLoadError with path."""
+    def test_REQ_001_REQ_002_REQ_008_NFR_003_missing_bgm_raises_asset_load_error(self) -> None:
+        """REQ-001, REQ-002, REQ-008, NFR-003: Missing any of the 8 required BGM files (7 .mp3 + Victory.wav) raises AssetLoadError with path."""
         for bgm_name in EXPECTED_BGM_FILES:
             with self.subTest(bgm=bgm_name):
                 with tempfile.TemporaryDirectory() as tmp:
@@ -317,11 +322,14 @@ class TestBattleDataLoader(unittest.TestCase):
                         loader.validate_required_assets()
                     self.assertIn(str(missing), str(ctx.exception))
 
-    def test_REQ_001_REQ_002_NFR_003_validate_required_assets_on_repo_data(self) -> None:
-        """REQ-001, REQ-002, NFR-003: Repository data/ directory passes validate_required_assets() with all 46 files."""
+    def test_REQ_001_REQ_002_REQ_008_NFR_003_validate_required_assets_on_repo_data(self) -> None:
+        """REQ-001, REQ-002, REQ-008, NFR-003: Repository data/ directory passes validate_required_assets() with all 46 files (SE 8 + BGM 8 incl. Victory.wav)."""
         loader = BattleDataLoader(REPO_DATA_DIR)
         validated = loader.validate_required_assets()
         self.assertEqual(len(validated), 46)
+        for se_name in EXPECTED_SE_FILES:
+            self.assertIn(REPO_DATA_DIR / "se" / se_name, validated)
+        self.assertNotIn(REPO_DATA_DIR / "se" / "victory.wav", validated)
         for bgm_name in EXPECTED_BGM_FILES:
             self.assertIn(REPO_DATA_DIR / "bgm" / bgm_name, validated)
 
@@ -1116,7 +1124,7 @@ class TestBattleEnginePlayerSkills(unittest.TestCase):
         wait2 = engine.complete_player_action_wait()
         self.assertTrue(wait2.accepted)
         self.assertEqual(wait2.snapshot.phase, GamePhase.WIN)
-        self.assertIn("victory", wait2.sound_events)
+        self.assertNotIn("victory", wait2.sound_events)
 
         # Also verify: if Demon King is already at HP 1 before endure_used is set, endure does NOT trigger
         engine2 = self._make_engine(
@@ -1129,10 +1137,9 @@ class TestBattleEnginePlayerSkills(unittest.TestCase):
         self.assertEqual(res3.snapshot.enemies[0].hp, 0)
         self.assertFalse(res3.snapshot.enemies[0].alive)
         self.assertEqual(res3.snapshot.phase, GamePhase.PLAYER_ACTION_WAIT)
-        self.assertEqual(
-            engine2.complete_player_action_wait().snapshot.phase,
-            GamePhase.WIN,
-        )
+        wait3 = engine2.complete_player_action_wait()
+        self.assertEqual(wait3.snapshot.phase, GamePhase.WIN)
+        self.assertNotIn("victory", wait3.sound_events)
 
     def test_REQ_008_wave_transition_carries_over_state_and_final_wave_wins(self) -> None:
         """REQ-008: Clearing a wave enters PLAYER_ACTION_WAIT then advances wave with state carryover +10 MP; final wave sets WIN (AC-008-1)."""
@@ -1188,7 +1195,7 @@ class TestBattleEnginePlayerSkills(unittest.TestCase):
         self.assertTrue(w3_wait.accepted)
         self.assertEqual(w3_wait.snapshot.wave_index, 3)
         self.assertEqual(w3_wait.snapshot.phase, GamePhase.WIN)
-        self.assertIn("victory", w3_wait.sound_events)
+        self.assertNotIn("victory", w3_wait.sound_events)
 
     def test_REQ_005_REQ_009_rejects_pose_outside_player_turn_and_invalid_complete_wait(
         self,
@@ -1903,9 +1910,9 @@ class TestBattleEngineEnemyTurnAndDodge(unittest.TestCase):
         self.assertEqual(res.snapshot.player.hp, 30)
         self.assertEqual(res.snapshot.enemies[0].hp, 0)
         self.assertFalse(res.snapshot.enemies[0].alive)
-        # Final wave cleared by self-destruction -> WIN
+        # Final wave cleared by self-destruction -> WIN (no victory SE; Victory.wav is played as BGM)
         self.assertEqual(res.snapshot.phase, GamePhase.WIN)
-        self.assertIn("victory", res.sound_events)
+        self.assertNotIn("victory", res.sound_events)
 
     def test_REQ_006_dread_angel_full_heal_and_salvation_demon_whisper(self) -> None:
         """REQ-006: Dread Angel's 祝福の旋律 full-heals on hit; Salvation Demon's 呪詛の囁き grants self DEF_UP 5T + player POISON 3T."""

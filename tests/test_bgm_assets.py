@@ -1,10 +1,11 @@
-"""Tests for BGM MP3 assets under data/bgm/ (T-022 / CR-004 / DES-005).
+"""Tests for BGM assets (MP3 and Victory.wav) under data/bgm/ (T-022, T-026 / CR-004, CR-006 / DES-005).
 
-Covers REQ-001, REQ-002, NFR-003.
+Covers REQ-001, REQ-002, REQ-008, NFR-003.
 """
 
 from __future__ import annotations
 
+import struct
 import tempfile
 import unittest
 from pathlib import Path
@@ -23,7 +24,16 @@ EXPECTED_BGM_FILES: tuple[str, ...] = (
     "BGM_Boss_Easy.mp3",
     "BGM_Boss_Normal.mp3",
     "BGM_Boss_Hard.mp3",
+    "Victory.wav",
 )
+
+MIN_WAV_HEADER_BYTES = 44
+WAV_FORMAT_PCM = 1
+WAV_FORMAT_IEEE_FLOAT = 3
+VALID_WAV_BITS_BY_FORMAT: dict[int, tuple[int, ...]] = {
+    WAV_FORMAT_PCM: (8, 16, 24, 32),
+    WAV_FORMAT_IEEE_FLOAT: (32, 64),
+}
 
 
 def _is_valid_mp3_frame_header(header: bytes) -> bool:
@@ -114,15 +124,151 @@ def validate_mp3_file(path: Path) -> dict[str, int | bool]:
     }
 
 
-class TestBgmAssets(unittest.TestCase):
-    """Verify placement, MP3 validity, and BattleDataLoader consistency of BGM assets (T-022 / DES-005)."""
+def validate_wav_file(path: Path) -> dict[str, int]:
+    """Validate that path points to a readable, non-empty RIFF/WAVE file (PCM or IEEE Float).
 
-    def test_REQ_001_REQ_002_NFR_003_bgm_directory_and_required_files_exist(self) -> None:
-        """REQ-001, REQ-002, NFR-003: data/bgm/ exists and contains all 7 required non-empty BGM .mp3 files."""
+    Supports both uncompressed integer PCM (format tag 1) and IEEE Float (format tag 3),
+    both of which are playable via HTML5 Audio.
+    Raises ValueError if the file does not exist or fails WAV integrity checks.
+    """
+    if not path.is_file():
+        raise ValueError(f"WAV file does not exist: {path}")
+
+    file_size = path.stat().st_size
+    if file_size <= MIN_WAV_HEADER_BYTES:
+        raise ValueError(f"WAV file is too small ({file_size} bytes): {path}")
+
+    with path.open("rb") as fp:
+        header = fp.read(12)
+        if len(header) < 12 or header[:4] != b"RIFF" or header[8:12] != b"WAVE":
+            raise ValueError(f"Invalid RIFF/WAVE header in {path}")
+
+        fmt_info: dict[str, int] | None = None
+        data_offset: int | None = None
+        data_size: int | None = None
+
+        while True:
+            chunk_hdr = fp.read(8)
+            if not chunk_hdr:
+                break
+            if len(chunk_hdr) < 8:
+                raise ValueError(f"Truncated WAV chunk header in {path}")
+            chunk_id, chunk_size = struct.unpack("<4sI", chunk_hdr)
+            chunk_data_start = fp.tell()
+            if chunk_data_start + chunk_size > file_size:
+                raise ValueError(
+                    f"Truncated WAV chunk {chunk_id!r} in {path}: "
+                    f"declared {chunk_size} bytes beyond EOF"
+                )
+
+            if chunk_id == b"fmt ":
+                if chunk_size < 16:
+                    raise ValueError(f"Invalid fmt chunk size {chunk_size} in {path}")
+                fmt_raw = fp.read(16)
+                (
+                    audio_format,
+                    nchannels,
+                    framerate,
+                    byte_rate,
+                    block_align,
+                    bits_per_sample,
+                ) = struct.unpack("<HHIIHH", fmt_raw)
+                fmt_info = {
+                    "audio_format": audio_format,
+                    "nchannels": nchannels,
+                    "framerate": framerate,
+                    "byte_rate": byte_rate,
+                    "block_align": block_align,
+                    "bits_per_sample": bits_per_sample,
+                }
+            elif chunk_id == b"data":
+                data_offset = chunk_data_start
+                data_size = chunk_size
+
+            next_offset = chunk_data_start + chunk_size + (chunk_size % 2)
+            if next_offset > file_size:
+                next_offset = file_size
+            fp.seek(next_offset)
+
+        if fmt_info is None:
+            raise ValueError(f"Missing fmt chunk in WAV file: {path}")
+        if data_offset is None or data_size is None:
+            raise ValueError(f"Missing data chunk in WAV file: {path}")
+
+        audio_format = fmt_info["audio_format"]
+        if audio_format not in VALID_WAV_BITS_BY_FORMAT:
+            raise ValueError(
+                f"Unsupported WAV audio format {audio_format} in {path}"
+            )
+        nchannels = fmt_info["nchannels"]
+        if nchannels < 1 or nchannels > 2:
+            raise ValueError(f"Invalid channel count {nchannels} in {path}")
+        framerate = fmt_info["framerate"]
+        if framerate <= 0:
+            raise ValueError(f"Invalid sample rate {framerate} in {path}")
+        bits_per_sample = fmt_info["bits_per_sample"]
+        if bits_per_sample not in VALID_WAV_BITS_BY_FORMAT[audio_format]:
+            raise ValueError(
+                f"Invalid bits_per_sample {bits_per_sample} for format {audio_format} in {path}"
+            )
+        expected_block_align = nchannels * (bits_per_sample // 8)
+        if fmt_info["block_align"] != expected_block_align:
+            raise ValueError(
+                f"Invalid block_align {fmt_info['block_align']} "
+                f"(expected {expected_block_align}) in {path}"
+            )
+        if fmt_info["byte_rate"] != framerate * expected_block_align:
+            raise ValueError(
+                f"Invalid byte_rate {fmt_info['byte_rate']} in {path}"
+            )
+        if data_size <= 0:
+            raise ValueError(f"WAV file has no audio data (data_size={data_size}): {path}")
+        if data_size % expected_block_align != 0:
+            raise ValueError(
+                f"WAV data size {data_size} is not aligned to block_align "
+                f"{expected_block_align} in {path}"
+            )
+
+        fp.seek(data_offset)
+        remaining = data_size
+        has_nonzero = False
+        while remaining > 0:
+            chunk = fp.read(min(remaining, 65536))
+            if not chunk:
+                raise ValueError(f"Truncated WAV audio data in {path}")
+            if any(chunk):
+                has_nonzero = True
+                break
+            remaining -= len(chunk)
+        if not has_nonzero:
+            raise ValueError(f"WAV audio data is completely silent: {path}")
+
+    return {
+        "size": file_size,
+        "audio_format": audio_format,
+        "nchannels": nchannels,
+        "framerate": framerate,
+        "bits_per_sample": bits_per_sample,
+        "data_size": data_size,
+        "nframes": data_size // expected_block_align,
+    }
+
+
+class TestBgmAssets(unittest.TestCase):
+    """Verify placement, MP3/WAV validity, and BattleDataLoader consistency of BGM assets (T-022, T-026 / DES-005)."""
+
+    def test_REQ_001_REQ_002_REQ_008_NFR_003_bgm_directory_and_required_files_exist(self) -> None:
+        """REQ-001, REQ-002, REQ-008, NFR-003: data/bgm/ exists and contains all 8 required non-empty BGM files with exact case (incl. Victory.wav)."""
         self.assertTrue(BGM_DIR.is_dir(), f"Missing BGM directory: {BGM_DIR}")
+        actual_filenames = {p.name for p in BGM_DIR.iterdir() if p.is_file()}
 
         for filename in EXPECTED_BGM_FILES:
             with self.subTest(bgm_file=filename):
+                self.assertIn(
+                    filename,
+                    actual_filenames,
+                    f"Missing required BGM file (exact case check for NFR-003): {filename}",
+                )
                 bgm_path = BGM_DIR / filename
                 self.assertTrue(bgm_path.is_file(), f"Missing required BGM file: {bgm_path}")
                 self.assertGreater(
@@ -131,17 +277,30 @@ class TestBgmAssets(unittest.TestCase):
                     f"BGM file is empty: {bgm_path}",
                 )
 
-    def test_REQ_001_REQ_002_NFR_003_all_bgm_files_are_valid_mp3(self) -> None:
-        """REQ-001, REQ-002, NFR-003: All 7 BGM files have valid MP3 headers and non-empty audio payload."""
+    def test_REQ_001_REQ_002_REQ_008_NFR_003_all_bgm_files_are_valid_format(self) -> None:
+        """REQ-001, REQ-002, REQ-008, NFR-003: All 7 .mp3 BGM files have valid MP3 headers and Victory.wav is a valid WAV file."""
         for filename in EXPECTED_BGM_FILES:
             with self.subTest(bgm_file=filename):
                 bgm_path = BGM_DIR / filename
-                info = validate_mp3_file(bgm_path)
-                self.assertGreater(info["size"], 0)
-                self.assertGreater(info["size"], int(info["audio_offset"]) + 4)
+                if filename.endswith(".mp3"):
+                    info = validate_mp3_file(bgm_path)
+                    self.assertGreater(info["size"], 0)
+                    self.assertGreater(info["size"], int(info["audio_offset"]) + 4)
+                elif filename.endswith(".wav"):
+                    wav_info = validate_wav_file(bgm_path)
+                    self.assertIn(
+                        wav_info["audio_format"],
+                        (WAV_FORMAT_PCM, WAV_FORMAT_IEEE_FLOAT),
+                    )
+                    self.assertGreaterEqual(wav_info["nchannels"], 1)
+                    self.assertLessEqual(wav_info["nchannels"], 2)
+                    self.assertGreater(wav_info["framerate"], 0)
+                    self.assertGreater(wav_info["nframes"], 0)
+                else:
+                    self.fail(f"Unexpected BGM file extension: {filename}")
 
-    def test_REQ_001_REQ_002_bgm_files_match_battle_data_loader_spec(self) -> None:
-        """REQ-001, REQ-002: T-022 BGM filenames match DES-005 BattleDataLoader REQUIRED_BGM_FILES."""
+    def test_REQ_001_REQ_002_REQ_008_bgm_files_match_battle_data_loader_spec(self) -> None:
+        """REQ-001, REQ-002, REQ-008: BGM filenames (8 files incl. Victory.wav) match DES-005 BattleDataLoader REQUIRED_BGM_FILES."""
         self.assertTrue(
             hasattr(battle_engine, "REQUIRED_BGM_FILES"),
             "app.battle_engine must define REQUIRED_BGM_FILES (DES-005)",
@@ -157,7 +316,8 @@ class TestBgmAssets(unittest.TestCase):
         self.assertIsInstance(loader_required, tuple)
         self.assertEqual(engine_required, EXPECTED_BGM_FILES)
         self.assertEqual(loader_required, EXPECTED_BGM_FILES)
-        self.assertEqual(len(engine_required), 7)
+        self.assertEqual(len(engine_required), 8)
+        self.assertIn("Victory.wav", engine_required)
 
     def test_REQ_001_mp3_validator_rejects_missing_empty_and_invalid_files(self) -> None:
         """REQ-001: MP3 validation fails for missing, empty, non-MP3, ID3-only, and invalid-header files."""
@@ -194,6 +354,79 @@ class TestBgmAssets(unittest.TestCase):
             with self.subTest(case="invalid_layer"):
                 with self.assertRaises(ValueError):
                     validate_mp3_file(invalid_layer_path)
+
+    def test_REQ_001_REQ_008_wav_validator_rejects_missing_empty_and_invalid_files(self) -> None:
+        """REQ-001, REQ-008: WAV validation rejects missing, empty, non-WAV, unsupported format, zero-frame, silent, and truncated files."""
+        def _build_wav(
+            audio_format: int,
+            nchannels: int,
+            framerate: int,
+            bits_per_sample: int,
+            payload: bytes,
+            declared_data_size: int | None = None,
+        ) -> bytes:
+            block_align = nchannels * (bits_per_sample // 8)
+            byte_rate = framerate * block_align
+            fmt_chunk = struct.pack(
+                "<4sIHHIIHH",
+                b"fmt ",
+                16,
+                audio_format,
+                nchannels,
+                framerate,
+                byte_rate,
+                block_align,
+                bits_per_sample,
+            )
+            data_size = len(payload) if declared_data_size is None else declared_data_size
+            data_chunk = struct.pack("<4sI", b"data", data_size) + payload
+            riff_size = 4 + len(fmt_chunk) + len(data_chunk)
+            return struct.pack("<4sI4s", b"RIFF", riff_size, b"WAVE") + fmt_chunk + data_chunk
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_dir = Path(tmp)
+
+            with self.subTest(case="missing"):
+                with self.assertRaises(ValueError):
+                    validate_wav_file(tmp_dir / "missing.wav")
+
+            empty_path = tmp_dir / "empty.wav"
+            empty_path.write_bytes(b"")
+            with self.subTest(case="empty"):
+                with self.assertRaises(ValueError):
+                    validate_wav_file(empty_path)
+
+            non_wav_path = tmp_dir / "not_a_wav.wav"
+            non_wav_path.write_bytes(b"NOT_A_RIFF_WAVE_FILE" * 8)
+            with self.subTest(case="non_wav"):
+                with self.assertRaises(ValueError):
+                    validate_wav_file(non_wav_path)
+
+            unsupported_fmt_path = tmp_dir / "unsupported_fmt.wav"
+            unsupported_fmt_path.write_bytes(_build_wav(6, 1, 44100, 16, b"\x01\x02" * 16))
+            with self.subTest(case="unsupported_format"):
+                with self.assertRaises(ValueError):
+                    validate_wav_file(unsupported_fmt_path)
+
+            zero_frames_path = tmp_dir / "zero_frames.wav"
+            zero_frames_path.write_bytes(_build_wav(1, 1, 44100, 16, b""))
+            with self.subTest(case="zero_frames"):
+                with self.assertRaises(ValueError):
+                    validate_wav_file(zero_frames_path)
+
+            silent_path = tmp_dir / "silent.wav"
+            silent_path.write_bytes(_build_wav(1, 1, 44100, 16, b"\x00\x00" * 16))
+            with self.subTest(case="silent"):
+                with self.assertRaises(ValueError):
+                    validate_wav_file(silent_path)
+
+            truncated_path = tmp_dir / "truncated.wav"
+            truncated_path.write_bytes(
+                _build_wav(1, 1, 44100, 16, b"\x01\x02" * 8, declared_data_size=64)
+            )
+            with self.subTest(case="truncated"):
+                with self.assertRaises(ValueError):
+                    validate_wav_file(truncated_path)
 
 
 if __name__ == "__main__":
