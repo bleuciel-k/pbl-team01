@@ -214,7 +214,8 @@ python -m app.web_app
 │   ├── test_se_assets.py
 │   └── test_web_app.py
 └── util/                       # 開発用ユーティリティ
-    └── capture-save-hand-pose.py  # PyQt5 テスト画像撮影ツール
+    ├── capture-save-hand-pose.py  # PyQt5 テスト画像撮影ツール
+    └── generate_pose_templates.py # data/test_images/ から pose_templates.json を生成
 ```
 
 ---
@@ -228,6 +229,19 @@ uv run python -m unittest discover -s tests -v
 ```
 
 > **補足**: `data/test_images/` にテスト画像が配置されていない環境では、テスト画像枚数チェック（`test_REQ_001_NFR_005_test_images_exist_and_counts`）が失敗します。
+
+---
+
+## 見本ベクトル（`pose_templates.json`）の再生成
+
+`data/test_images/<pose_id>/` に配置した画像から `data/pose_templates.json` を自動生成できます。
+
+```bash
+uv run python util/generate_pose_templates.py
+```
+
+- 手の検出に失敗した画像を削除しつつ再生成したい場合は `--delete-failed` を付けて実行してください。
+- 入力ディレクトリや出力先などを変更したい場合は `--help` でオプションを確認できます。
 
 ---
 
